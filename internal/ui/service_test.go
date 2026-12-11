@@ -391,3 +391,22 @@ func TestServiceHTMLIsBalanced(t *testing.T) {
 		}
 	}
 }
+
+func TestFolderDropdownIncludesParents(t *testing.T) {
+	fb, srv, dir := newServiceServer(t)
+	st := store.New(dir)
+	if err := st.WriteConfig("api", store.Config{Project: "p1", Environment: "prod", Path: "/apis/v2"}); err != nil {
+		t.Fatal(err)
+	}
+	fb.folders = []infisical.Folder{{Name: "jobs", Path: "/apis/v2/jobs"}}
+
+	_, body := getAuthed(t, srv, "/service?name=api")
+	for _, want := range []string{`<option value="/">`, `<option value="/apis">`, `<option value="/apis/v2" selected>`, `<option value="/apis/v2/jobs">`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("folder option missing %q", want)
+		}
+	}
+	if strings.Contains(body, "↑ up") {
+		t.Fatal("up button still rendered")
+	}
+}

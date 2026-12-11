@@ -124,15 +124,13 @@
       <div>
         <label for="path">folder</label>
         <select id="path" name="path" onchange="this.form.submit()">
-          <option value="{{.Path}}" selected>{{.Path}}</option>
-          {{range .Folders}}
-          <option value="{{.Path}}">{{.Path}}</option>
+          {{range .Paths}}
+          <option value="{{.}}"{{if eq . $.Path}} selected{{end}}>{{.}}</option>
           {{end}}
         </select>
         <noscript><button type="submit">go</button></noscript>
       </div>
     </form>
-    {{if ne .Path "/"}}<a class="btn" href="{{href .Service .Project .Env .Parent .ShowValues}}">↑ up</a>{{end}}
     {{end}}
   </div>
 

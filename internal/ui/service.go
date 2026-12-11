@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 
 	"infish/internal/infisical"
@@ -43,7 +44,7 @@ type servicePage struct {
 	Project     string
 	Env         string
 	Path        string
-	Parent      string
+	Paths       []string
 	Projects    []infisical.Project
 	Envs        []infisical.Environment
 	Folders     []infisical.Folder
@@ -132,11 +133,11 @@ func (s *server) serviceGet(w http.ResponseWriter, r *http.Request) {
 	if p.Path == "" {
 		p.Path = "/"
 	}
-	p.Parent = parentPath(p.Path)
 	if p.Folders, err = b.Folders(ctx, p.Project, p.Env, p.Path); err != nil {
 		s.serviceError(w, p, err)
 		return
 	}
+	p.Paths = pathOptions(p.Path, p.Folders)
 	if p.Secrets, err = b.Secrets(ctx, p.Project, p.Env, p.Path, infisical.SecretOptions{Values: p.ShowValues}); err != nil {
 		s.serviceError(w, p, err)
 		return
@@ -196,6 +197,36 @@ func (s *server) serviceError(w http.ResponseWriter, p servicePage, err error) {
 	p.Err = p.Service + ": " + err.Error()
 	p.Project, p.Envs, p.Folders, p.Secrets = "", nil, nil, nil
 	s.renderService(w, p)
+}
+
+// pathOptions lists root, the parents of the current folder, the folder itself
+// and its subfolders, so the folder dropdown can navigate both ways without an
+// extra button.
+func pathOptions(current string, folders []infisical.Folder) []string {
+	seen := map[string]bool{current: true}
+	for p := current; p != "/" && p != ""; {
+		p = parentPath(p)
+		seen[p] = true
+	}
+	for _, f := range folders {
+		if f.Path != "" {
+			seen[f.Path] = true
+		}
+	}
+	paths := make([]string, 0, len(seen))
+	for p := range seen {
+		paths = append(paths, p)
+	}
+	sort.Slice(paths, func(i, j int) bool {
+		if paths[i] == "/" {
+			return true
+		}
+		if paths[j] == "/" {
+			return false
+		}
+		return paths[i] < paths[j]
+	})
+	return paths
 }
 
 // parentPath returns the folder one level above p, never above "/".
