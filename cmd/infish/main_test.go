@@ -260,6 +260,7 @@ func TestMaskValue(t *testing.T) {
 }
 
 func TestAuditHasServiceOnly(t *testing.T) {
+	t.Setenv("INFISH_AUDIT", "1")
 	srv := fakeServe(t, defaultSecrets())
 	defer srv.Close()
 	bindService(t, srv, "DB_PASSWORD")
@@ -306,5 +307,22 @@ func TestHelpDocumentsServiceOnlySurface(t *testing.T) {
 	code, _, errOut := runCLI()
 	if code != 2 || !strings.Contains(errOut, "missing service name") {
 		t.Fatalf("empty run: code=%d stderr=%q", code, errOut)
+	}
+}
+
+func TestNoAuditByDefault(t *testing.T) {
+	srv := fakeServe(t, defaultSecrets())
+	defer srv.Close()
+	bindService(t, srv)
+
+	code, out, errOut := runCLI(service, "DB_HOST")
+	if code != 0 {
+		t.Fatalf("code=%d", code)
+	}
+	if out != "db.internal\n" {
+		t.Fatalf("out = %q", out)
+	}
+	if strings.TrimSpace(errOut) != "" {
+		t.Fatalf("stderr not empty: %q", errOut)
 	}
 }

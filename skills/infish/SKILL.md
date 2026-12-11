@@ -68,8 +68,8 @@ folder names to "check something else" — ask the human to bind a service for i
   tracked file.
 - Exit codes: `0` ok, `1` API/runtime/unknown key, `2` usage (no service, extra
   arguments, service missing or unbound, bad flags).
-- The audit line on stderr carries only `service`, `status`, `ms` — no project,
-  environment, path or value.
+- stderr is quiet by default. With `INFISH_AUDIT=1` it carries one JSON line per
+  read: `service`, `status`, `ms` — no project, environment, path or value.
 - `infish --help` prints the full reference.
 ## Stored curls and the UI
 

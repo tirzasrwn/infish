@@ -54,8 +54,9 @@ OUTPUT
   JSON by default for a list, so an agent can parse it. A single KEY prints the
   value plus a newline. Values of keys the human marked as masked are rendered
   as prefix***suffix (or *** for short values), including in --export.
-  One JSON audit line per read goes to stderr: service, status, ms — never a
-  project, environment, path, token or value.
+  With INFISH_AUDIT=1, one JSON audit line per read also goes to stderr:
+  service, status, ms — never a project, environment, path, token or value.
+  Off by default, so a read prints just its value.
 
 EXIT CODES
   0  success
@@ -144,14 +145,16 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	}
 
 	start := time.Now()
-	defer func() {
-		_ = infisical.WriteAudit(stderr, infisical.AuditLine{
-			Cmd:     "read",
-			Service: o.service,
-			Status:  client.Status,
-			MS:      time.Since(start).Milliseconds(),
-		})
-	}()
+	if auditEnabled() {
+		defer func() {
+			_ = infisical.WriteAudit(stderr, infisical.AuditLine{
+				Cmd:     "read",
+				Service: o.service,
+				Status:  client.Status,
+				MS:      time.Since(start).Milliseconds(),
+			})
+		}()
+	}
 
 	items, err := client.Secrets(context.Background(), cfg.Project, cfg.Environment, cfg.PathOrRoot(), infisical.SecretOptions{Values: !o.noValues})
 	if err != nil {
@@ -176,6 +179,12 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	default:
 		return printJSON(stderr, stdout, items)
 	}
+}
+
+// auditEnabled reports whether the one-line JSON audit goes to stderr. It is
+// off by default so a read prints only its value; set INFISH_AUDIT=1 to opt in.
+func auditEnabled() bool {
+	return os.Getenv("INFISH_AUDIT") == "1"
 }
 
 func parseArgs(argv []string) (options, error) {

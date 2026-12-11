@@ -17,7 +17,8 @@ infish my-api --table
 infish ui                         # human: services table, target + masking page
 ```
 
-Output is JSON by default; add `--table` for humans. `infish --help` prints the
+Output is JSON by default; add `--table` for humans. A read prints only its
+result; set `INFISH_AUDIT=1` to also get the one-line JSON audit on stderr. `infish --help` prints the
 full reference.
 
 The CLI only knows a **service name**. Which project, environment and folder it
