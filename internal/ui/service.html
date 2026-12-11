@@ -60,7 +60,7 @@
   .badge { display: inline-block; font-size: .68rem; font-family: ui-monospace, monospace;
     border: 1px solid var(--line); border-radius: 999px; padding: .05rem .45rem;
     color: var(--muted); background: var(--soft); }
-  .actions { display: flex; gap: .5rem; align-items: center; margin-top: .75rem;
+  .actions { display: flex; gap: .5rem; align-items: center; margin: .25rem 0 .75rem;
     flex-wrap: wrap; }
   .check { width: 4.5rem; text-align: center; }
   .check input { width: 1rem; height: 1rem; }
@@ -131,17 +131,20 @@
         <noscript><button type="submit">go</button></noscript>
       </div>
     </form>
+    {{if .ShowValues}}<a class="btn" href="{{href .Service .Project .Env .Path false}}">hide values</a>{{else}}<a class="btn" href="{{href .Service .Project .Env .Path true}}">show values</a>{{end}}
     {{end}}
   </div>
 
   {{if and .Project .Env}}
-    <p class="crumbs">{{.Project}} / {{.Env}} / {{.Path}} · {{if .ShowValues}}<a class="btn" href="{{href .Service .Project .Env .Path false}}">hide values</a>{{else}}<a class="btn" href="{{href .Service .Project .Env .Path true}}">show values</a>{{end}}</p>
-
     <form method="post" action="/service">
       <input type="hidden" name="name" value="{{.Service}}">
       <input type="hidden" name="project" value="{{.Project}}">
       <input type="hidden" name="environment" value="{{.Env}}">
       <input type="hidden" name="path" value="{{.Path}}">
+      <div class="actions">
+        <button class="primary" type="submit">save target &amp; masks</button>
+        <button class="danger" type="submit" name="clear" value="1" formnovalidate>clear target</button>
+      </div>
       {{if .Secrets}}
       <table>
         <thead>
@@ -166,10 +169,6 @@
       {{else}}
       <p class="muted">No secrets at this folder.</p>
       {{end}}
-      <div class="actions">
-        <button class="primary" type="submit">save target &amp; masks</button>
-        <button class="danger" type="submit" name="clear" value="1" formnovalidate>clear target</button>
-      </div>
     </form>
   {{end}}
 </main>

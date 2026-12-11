@@ -410,3 +410,28 @@ func TestFolderDropdownIncludesParents(t *testing.T) {
 		t.Fatal("up button still rendered")
 	}
 }
+
+func TestActionsAboveTableAndNoBreadcrumb(t *testing.T) {
+	_, srv, dir := newServiceServer(t)
+	st := store.New(dir)
+	if err := st.WriteConfig("api", store.Config{Project: "p1", Environment: "prod", Path: "/apis"}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := getAuthed(t, srv, "/service?name=api")
+
+	save := strings.Index(body, "save target")
+	table := strings.Index(body, "<table>")
+	if save < 0 || table < 0 || save > table {
+		t.Fatalf("save action is not above the table: save=%d table=%d", save, table)
+	}
+	if strings.Contains(body, "p1 / prod") {
+		t.Fatal("breadcrumb path line still rendered")
+	}
+	if strings.Count(body, "hide values") != 1 {
+		t.Fatalf("hide values button count = %d", strings.Count(body, "hide values"))
+	}
+	controlsEnd := strings.Index(body, `</div>`)
+	if i := strings.Index(body, "hide values"); i < 0 || i > save {
+		t.Fatalf("hide values not near the selectors: hide=%d save=%d controlsEnd=%d", i, save, controlsEnd)
+	}
+}
