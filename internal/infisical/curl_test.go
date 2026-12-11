@@ -68,9 +68,6 @@ func TestNewRequiresAuth(t *testing.T) {
 	if !errors.Is(err, ErrUsage) {
 		t.Fatalf("want ErrUsage, got %v", err)
 	}
-	if err != nil && strings.Contains(err.Error(), "refreshToken") {
-		// the message may name the cookie, but must never contain its value
-	}
 }
 
 func TestAllowed(t *testing.T) {
@@ -100,5 +97,46 @@ func TestAllowed(t *testing.T) {
 		if allowed(c.method, c.path) {
 			t.Errorf("allowed(%s %s) = true", c.method, c.path)
 		}
+	}
+}
+
+func TestParseCurlCookieHeader(t *testing.T) {
+	input := `curl 'https://x/api/v1/folders' -H 'Cookie: refreshToken=rt456; sid=1' -b 'other=2'`
+	req, err := parseCurl(input)
+	if err != nil {
+		t.Fatalf("parseCurl: %v", err)
+	}
+	if req.refresh != "rt456" {
+		t.Fatalf("refresh = %q", req.refresh)
+	}
+	cookie := req.headers.Get("Cookie")
+	if !strings.Contains(cookie, "refreshToken=rt456") || !strings.Contains(cookie, "other=2") {
+		t.Fatalf("cookie = %q", cookie)
+	}
+}
+
+func TestParseCurlRefusesLowercaseGet(t *testing.T) {
+	_, err := parseCurl(`curl 'https://x/api/v1/folders' -X get`)
+	if !errors.Is(err, ErrUsage) {
+		t.Fatalf("want ErrUsage, got %v", err)
+	}
+}
+
+func TestParseCurlRefusesInsecure(t *testing.T) {
+	for _, flag := range []string{"-k", "--insecure"} {
+		_, err := parseCurl(`curl 'https://x/api/v1/folders' ` + flag + ` -H 'Authorization: Bearer t'`)
+		if !errors.Is(err, ErrUsage) {
+			t.Fatalf("%s: want ErrUsage, got %v", flag, err)
+		}
+	}
+}
+
+func TestMalformedHeaderNotEchoed(t *testing.T) {
+	_, err := parseCurl(`curl 'https://x/api/v1/folders' -H 'refreshToken=supersecret'`)
+	if err == nil {
+		t.Fatal("want error")
+	}
+	if strings.Contains(err.Error(), "supersecret") {
+		t.Fatalf("error echoed the header value: %v", err)
 	}
 }

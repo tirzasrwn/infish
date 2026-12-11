@@ -1,6 +1,7 @@
 package infisical
 
 import (
+	"compress/gzip"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -217,6 +218,19 @@ func TestSecretsNoValues(t *testing.T) {
 func TestRefreshCookieExchange(t *testing.T) {
 	var exchanged atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.RequestURI(), "minted-token") {
+			t.Errorf("token leaked into request URI %q", r.URL.RequestURI())
+		}
+		for name, values := range r.Header {
+			if strings.EqualFold(name, "Authorization") {
+				continue
+			}
+			for _, v := range values {
+				if strings.Contains(v, "minted-token") {
+					t.Errorf("token leaked into header %s", name)
+				}
+			}
+		}
 		switch r.URL.Path {
 		case "/api/v1/auth/token":
 			if r.Method != http.MethodPost {
@@ -245,8 +259,8 @@ func TestRefreshCookieExchange(t *testing.T) {
 	if exchanged.Load() != 1 {
 		t.Fatalf("exchanges = %d", exchanged.Load())
 	}
-	if strings.Contains(curlFor(srv, "", ""), "minted-token") {
-		t.Fatal("unreachable")
+	if c.Status != http.StatusOK {
+		t.Fatalf("status = %d", c.Status)
 	}
 }
 
@@ -410,5 +424,160 @@ func TestRefreshBeforeFirstRequestWithoutBearer(t *testing.T) {
 	c := newClient(t, srv, "", "refreshToken=rt")
 	if _, err := c.Folders(t.Context(), "p1", "prod", "/"); err != nil {
 		t.Fatalf("Folders: %v", err)
+	}
+}
+
+func TestGzipResponseDecompressed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		payload := `{"workspaces":[{"id":"p1","name":"API","slug":"api"}]}`
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			t.Errorf("accept-encoding = %q", r.Header.Get("Accept-Encoding"))
+			fmt.Fprint(w, payload)
+			return
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		gz := gzip.NewWriter(w)
+		if _, err := gz.Write([]byte(payload)); err != nil {
+			t.Errorf("gzip write: %v", err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Errorf("gzip close: %v", err)
+		}
+	}))
+	defer srv.Close()
+
+	curl := fmt.Sprintf("curl '%s/api/v1/folders' --compressed -H 'accept-encoding: gzip, deflate, br, zstd' -H 'Authorization: Bearer %s'", srv.URL, jwtFor("org1"))
+	c, err := New(curl)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	got, err := c.Projects(t.Context())
+	if err != nil {
+		t.Fatalf("Projects: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "p1" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestProjectWithSpaceEscapedOnce(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.RequestURI != "/api/v1/workspace/a%20b" {
+			t.Errorf("request URI = %q", r.RequestURI)
+		}
+		fmt.Fprint(w, `{"workspace":{"id":"p1","environments":[]}}`)
+	}))
+	defer srv.Close()
+
+	c := newClient(t, srv, jwtFor("org1"), "")
+	if _, err := c.Environments(t.Context(), "a b"); err != nil {
+		t.Fatalf("Environments: %v", err)
+	}
+}
+
+func TestEmptyListsAreNotNil(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/workspace/p1":
+			fmt.Fprint(w, `{"workspace":{"id":"p1"}}`)
+		case "/api/v1/folders":
+			fmt.Fprint(w, `{}`)
+		case "/api/v2/organizations/org1/workspaces":
+			fmt.Fprint(w, `{}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	c := newClient(t, srv, jwtFor("org1"), "")
+	envs, err := c.Environments(t.Context(), "p1")
+	if err != nil {
+		t.Fatalf("Environments: %v", err)
+	}
+	if envs == nil || len(envs) != 0 {
+		t.Fatalf("envs = %#v", envs)
+	}
+	folders, err := c.Folders(t.Context(), "p1", "prod", "/")
+	if err != nil {
+		t.Fatalf("Folders: %v", err)
+	}
+	if folders == nil || len(folders) != 0 {
+		t.Fatalf("folders = %#v", folders)
+	}
+	projects, err := c.Projects(t.Context())
+	if err != nil {
+		t.Fatalf("Projects: %v", err)
+	}
+	if projects == nil || len(projects) != 0 {
+		t.Fatalf("projects = %#v", projects)
+	}
+}
+
+func TestSecretsSortedByKeyThenPath(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/workspace/p1":
+			fmt.Fprint(w, `{"workspace":{"id":"p1"}}`)
+		case "/api/v3/secrets/raw":
+			fmt.Fprint(w, `{"secrets":[
+				{"secretKey":"A","secretValue":"z","secretPath":"/z"},
+				{"secretKey":"A","secretValue":"a","secretPath":"/a"},
+				{"secretKey":"B","secretValue":"b","secretPath":"/"}
+			]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	c := newClient(t, srv, jwtFor("org1"), "")
+	got, err := c.Secrets(t.Context(), "p1", "prod", "/", SecretOptions{Values: true, Recursive: true})
+	if err != nil {
+		t.Fatalf("Secrets: %v", err)
+	}
+	want := []string{"/a", "/z", "/"}
+	if len(got) != 3 || got[0].Path != want[0] || got[1].Path != want[1] || got[2].Path != want[2] {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestOrgFromJWTAfterRefresh(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/token":
+			fmt.Fprintf(w, `{"token":%q}`, jwtFor("org1"))
+		case "/api/v2/organizations/org1/workspaces":
+			fmt.Fprint(w, `{"workspaces":[]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	c := newClient(t, srv, "opaque-token", "refreshToken=rt")
+	if _, err := c.Projects(t.Context()); err != nil {
+		t.Fatalf("Projects: %v", err)
+	}
+}
+
+func TestAPIErrorBodyTruncated(t *testing.T) {
+	long := strings.Repeat("x", 5000)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, long)
+	}))
+	defer srv.Close()
+
+	c := newClient(t, srv, jwtFor("org1"), "")
+	_, err := c.Projects(t.Context())
+	if err == nil {
+		t.Fatal("want error")
+	}
+	if len(err.Error()) > 400 {
+		t.Fatalf("error message not truncated: %d bytes", len(err.Error()))
+	}
+	if !strings.Contains(err.Error(), "HTTP 500") {
+		t.Fatalf("error = %v", err)
 	}
 }

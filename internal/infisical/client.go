@@ -126,7 +126,14 @@ func newAPIError(path string, status int, body []byte) error {
 	if msg == "" {
 		msg = http.StatusText(status)
 	}
-	return &apiError{path: path, status: status, message: msg}
+	return &apiError{path: path, status: status, message: truncate(msg, 300)}
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
 }
 
 func statusOf(err error) int {
@@ -291,6 +298,10 @@ func (c *Client) organization(ctx context.Context) (string, error) {
 		if c.orgID != "" {
 			return c.orgID, nil
 		}
+		if org := organizationFromJWT(c.token); org != "" {
+			c.orgID = org
+			return org, nil
+		}
 	}
 	return "", errors.New("cannot determine organization id from the copied session; copy a cURL from a logged-in project page")
 }
@@ -324,9 +335,12 @@ func (c *Client) Projects(ctx context.Context) ([]Project, error) {
 	var out struct {
 		Workspaces []Project `json:"workspaces"`
 	}
-	path := "/api/v2/organizations/" + url.PathEscape(org) + "/workspaces"
+	path := "/api/v2/organizations/" + org + "/workspaces"
 	if err := c.getJSON(ctx, path, nil, &out); err != nil {
 		return nil, err
+	}
+	if out.Workspaces == nil {
+		out.Workspaces = []Project{}
 	}
 	return out.Workspaces, nil
 }
@@ -340,13 +354,13 @@ func (c *Client) findWorkspace(ctx context.Context, project string) (workspace, 
 	if ws, ok := c.workspaces[project]; ok {
 		return ws, nil
 	}
-	ws, err := c.fetchWorkspace(ctx, "/api/v1/workspace/"+url.PathEscape(project))
+	ws, err := c.fetchWorkspace(ctx, "/api/v1/workspace/"+project)
 	if err != nil && (statusOf(err) == http.StatusNotFound || statusOf(err) == http.StatusBadRequest) {
-		ws, err = c.fetchWorkspace(ctx, "/api/v1/workspace/slug/"+url.PathEscape(project))
+		ws, err = c.fetchWorkspace(ctx, "/api/v1/workspace/slug/"+project)
 		if err == nil && ws.ID != "" && ws.Environments == nil {
 			// The slug lookup answers with the workspace id; the detail call
 			// carries environments and the display name.
-			if detail, derr := c.fetchWorkspace(ctx, "/api/v1/workspace/"+url.PathEscape(ws.ID)); derr == nil {
+			if detail, derr := c.fetchWorkspace(ctx, "/api/v1/workspace/"+ws.ID); derr == nil {
 				ws = detail
 			}
 		}
@@ -382,6 +396,9 @@ func (c *Client) Environments(ctx context.Context, project string) ([]Environmen
 	if err != nil {
 		return nil, err
 	}
+	if ws.Environments == nil {
+		return []Environment{}, nil
+	}
 	return ws.Environments, nil
 }
 
@@ -400,6 +417,9 @@ func (c *Client) Folders(ctx context.Context, project, env, path string) ([]Fold
 	}
 	if err := c.getJSON(ctx, "/api/v1/folders", q, &out); err != nil {
 		return nil, err
+	}
+	if out.Folders == nil {
+		return []Folder{}, nil
 	}
 	return out.Folders, nil
 }
@@ -445,7 +465,12 @@ func (c *Client) Secrets(ctx context.Context, project, env, path string, opts Se
 		}
 		secrets = append(secrets, secret)
 	}
-	sort.Slice(secrets, func(i, j int) bool { return secrets[i].Key < secrets[j].Key })
+	sort.SliceStable(secrets, func(i, j int) bool {
+		if secrets[i].Key != secrets[j].Key {
+			return secrets[i].Key < secrets[j].Key
+		}
+		return secrets[i].Path < secrets[j].Path
+	})
 	return secrets, nil
 }
 

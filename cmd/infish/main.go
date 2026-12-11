@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -44,6 +45,8 @@ type options struct {
 type commandSpec struct {
 	min, max int
 }
+
+var dotenvKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
 
 var commands = map[string]commandSpec{
 	"projects": {0, 0},
@@ -198,11 +201,15 @@ func inputText(o options, stdin io.Reader, piped bool) (string, error) {
 	case o.curlFile != "":
 		b, err := os.ReadFile(o.curlFile)
 		if err != nil {
-			return "", fmt.Errorf("read --curl-file: %w", err)
+			return "", fmt.Errorf("%w: read --curl-file: %v", infisical.ErrUsage, err)
 		}
 		return string(b), nil
 	case o.service != "":
-		return store.New("").Read(o.service)
+		text, err := store.New("").Read(o.service)
+		if err != nil {
+			return "", fmt.Errorf("%w: %v", infisical.ErrUsage, err)
+		}
+		return text, nil
 	case piped:
 		b, err := io.ReadAll(io.LimitReader(stdin, 4<<20))
 		if err != nil {
@@ -294,14 +301,14 @@ func execute(cmd string, args []string, o options, client *infisical.Client, std
 		}
 		return printJSON(stderr, stdout, items)
 	case "get":
-		items, err := client.Secrets(ctx, project, env, path, infisical.SecretOptions{Values: true, Recursive: o.recursive})
+		items, err := client.Secrets(ctx, project, env, path, secretOpts)
 		if err != nil {
 			return fail(stderr, err)
 		}
 		for _, s := range items {
 			if s.Key == args[2] {
 				if o.table {
-					return printSecretsTable(stderr, stdout, []infisical.Secret{s}, false)
+					return printSecretsTable(stderr, stdout, []infisical.Secret{s}, o.noValues)
 				}
 				return printJSON(stderr, stdout, s)
 			}
@@ -315,6 +322,10 @@ func execute(cmd string, args []string, o options, client *infisical.Client, std
 		}
 		var b strings.Builder
 		for _, s := range items {
+			if !dotenvKey.MatchString(s.Key) {
+				fmt.Fprintf(stderr, "infish: secret key %q cannot be exported as dotenv\n", s.Key)
+				return 1
+			}
 			b.WriteString(s.Key)
 			b.WriteByte('=')
 			b.WriteString(dotenvValue(s.Value))

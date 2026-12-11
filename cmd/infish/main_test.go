@@ -407,3 +407,121 @@ func TestCurlFlagWinsOverStdin(t *testing.T) {
 		t.Fatalf("out = %q", out)
 	}
 }
+
+func TestCurlFileAndPrecedence(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	dir := t.TempDir()
+	file := filepath.Join(dir, "copied.curl")
+	if err := os.WriteFile(file, []byte(curlText(srv)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INFISH_CURLS_DIR", dir)
+
+	cases := []struct {
+		name  string
+		args  []string
+		stdin string
+		piped bool
+	}{
+		{"curl-file", []string{"projects", "--curl-file", file}, "", false},
+		{"curl-file-beats-stdin", []string{"projects", "--curl-file", file}, "garbage not a curl", true},
+		{"curl-beats-curl-file", []string{"projects", "--curl", curlText(srv), "--curl-file", filepath.Join(dir, "missing.curl")}, "", false},
+		{"curl-file-beats-service", []string{"projects", "-s", "missing", "--curl-file", file}, "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out, errOut := runCLI(tc.args, tc.stdin, tc.piped)
+			if code != 0 {
+				t.Fatalf("code=%d stderr=%s", code, errOut)
+			}
+			if !strings.Contains(out, `"id":"p1"`) {
+				t.Fatalf("out = %q", out)
+			}
+		})
+	}
+}
+
+func TestMissingInputFilesAreUsageErrors(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("INFISH_CURLS_DIR", dir)
+
+	cases := [][]string{
+		{"projects", "--curl-file", filepath.Join(dir, "missing.curl")},
+		{"projects", "-s", "missing"},
+		{"projects", "--curl-file", dir},
+	}
+	for _, args := range cases {
+		code, _, errOut := runCLI(args, "", false)
+		if code != 2 {
+			t.Fatalf("%v: code = %d stderr = %s", args, code, errOut)
+		}
+		if !strings.Contains(errOut, "usage:") {
+			t.Fatalf("%v: stderr = %q", args, errOut)
+		}
+	}
+}
+
+func TestGetHonoursNoValues(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"get", "p1", "prod", "ALPHA", "--no-values", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	want := `{"key":"ALPHA","value":"","type":"personal","path":"/","comment":"note"}` + "\n"
+	if out != want {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestEmptyListsJson(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/workspace/p1":
+			fmt.Fprint(w, `{"workspace":{"id":"p1"}}`)
+		case "/api/v1/folders":
+			fmt.Fprint(w, `{}`)
+		case "/api/v3/secrets/raw":
+			fmt.Fprint(w, `{}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	for _, cmd := range [][]string{
+		{"envs", "p1"},
+		{"folders", "p1", "prod"},
+		{"secrets", "p1", "prod"},
+	} {
+		args := append([]string{}, cmd...)
+		args = append(args, "--curl", curlText(srv))
+		code, out, errOut := runCLI(args, "", false)
+		if code != 0 {
+			t.Fatalf("%v: code=%d stderr=%s", cmd, code, errOut)
+		}
+		if out != "[]\n" {
+			t.Fatalf("%v: out = %q", cmd, out)
+		}
+	}
+}
+
+func TestExportRejectsUnsafeKey(t *testing.T) {
+	secrets := []map[string]string{{"secretKey": "BAD KEY", "secretValue": "x"}}
+	srv := fakeInfisical(t, secrets)
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"export", "p1", "prod", "--curl", curlText(srv)}, "", false)
+	if code != 1 {
+		t.Fatalf("code = %d", code)
+	}
+	if out != "" {
+		t.Fatalf("out = %q", out)
+	}
+	if !strings.Contains(errOut, "BAD KEY") {
+		t.Fatalf("stderr = %q", errOut)
+	}
+}

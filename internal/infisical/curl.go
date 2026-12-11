@@ -45,19 +45,27 @@ func parseCurl(input string) (curlRequest, error) {
 			}
 			name, value, ok := strings.Cut(words[i], ":")
 			if !ok {
-				return curlRequest{}, usageError("invalid header %q", words[i])
+				return curlRequest{}, usageError("a -H/--header value is not in 'Name: value' form; refusing to echo it")
 			}
 			name = strings.TrimSpace(name)
 			value = strings.TrimSpace(value)
-			if strings.EqualFold(name, "Authorization") {
+			switch {
+			case strings.EqualFold(name, "Authorization"):
 				token, ok := bearerToken(value)
 				if !ok {
 					return curlRequest{}, usageError("Authorization header is not a Bearer token; copy a request from a logged-in Infisical page")
 				}
 				req.bearer = token
 				continue
-			}
-			if strings.EqualFold(name, "Host") {
+			case strings.EqualFold(name, "Host"):
+				continue
+			case strings.EqualFold(name, "Accept-Encoding"):
+				// Let net/http negotiate and decompress the response itself.
+				continue
+			case strings.EqualFold(name, "Cookie"):
+				if value != "" {
+					cookies = append(cookies, value)
+				}
 				continue
 			}
 			req.headers.Add(name, value)
@@ -84,7 +92,9 @@ func parseCurl(input string) (curlRequest, error) {
 			if i >= len(words) {
 				return curlRequest{}, usageError("missing value for %s", words[i-1])
 			}
-		case "-k", "--insecure", "--compressed", "-s", "--silent", "-S", "--show-error", "-i", "--include", "-L", "--location", "-g", "--globoff":
+		case "-k", "--insecure":
+			return curlRequest{}, usageError("TLS options in the copied cURL are not supported")
+		case "--compressed", "-s", "--silent", "-S", "--show-error", "-i", "--include", "-L", "--location", "-g", "--globoff":
 		case "--url":
 			i++
 			if i >= len(words) {
