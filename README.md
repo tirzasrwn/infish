@@ -22,6 +22,19 @@ infish ui                          # loopback editor + read-only secret browser
 Output is JSON by default; add `--table` for humans. `infish --help` prints the
 full reference (input modes, commands, flags, output, exit codes, agent notes).
 
+A stored service can be **bound** to a project/environment/path in `infish ui`
+(dropdowns fetched through its cURL), so the CLI can omit them:
+
+```sh
+infish -s api secrets
+infish -s api get DB_HOST
+```
+
+Keys marked **masked** in the same UI show a prefix/suffix mask in every CLI
+output (`sk-a***wxyz`, or `***` for short values); `export` writes that masked
+form. The real value is visible only in `infish ui`. Explicit arguments and
+`--path` still override the binding.
+
 ## Read-only by construction
 
 - Only `GET`, only the endpoints listed in the design doc, only the cURL's host.

@@ -29,6 +29,10 @@ change happens in the Infisical web UI.
 5. **Read-only is not a permission boundary.** The copied browser session has
    the human's full privileges. Read only what the task needs; a Viewer role on
    the human's Infisical account is what actually limits damage.
+6. **Respect masked keys.** A service can mark keys as masked; `infish` then
+   returns `sk-a***wxyz` instead of the value. Never try to reconstruct it, never
+   run `infish ui` to read the real value behind the human's back, and never ask
+   the human to unmask a key you were not asked to use.
 
 ## Get a session
 
@@ -68,6 +72,16 @@ infish --table ...                               # aligned columns for humans
 - `export` prints dotenv. Never redirect it into a tracked file.
 - `infish --help` prints the full reference: input modes, commands, flags, output
   contract, exit codes and agent notes.
+- A stored service may be **bound** to one project/environment/path (set in
+  `infish ui` with fetched dropdowns). Then the target arguments are optional:
+
+```sh
+infish -s api secrets          # bound target
+infish -s api get DB_HOST
+infish -s api export
+```
+
+  Explicit arguments and `--path` still override the binding.
 - Exit codes: `0` ok, `1` API/runtime error, `2` usage (bad cURL, no input,
   missing service file).
 - Every API command writes one JSON audit line to stderr; no token or secret
@@ -75,9 +89,12 @@ infish --table ...                               # aligned columns for humans
 
 ## Stored curls and the UI
 
-`curls/infish/<service>.curl` are live credentials and are gitignored. Only the human
-creates or refreshes them, with `infish ui` (loopback-only, per-run token in the
-printed URL). The same page has a read-only **browse** view: pick service →
+`curls/infish/<service>.curl` are live credentials and are gitignored. Next to
+each cURL sits `<service>.json` with the bound target and masked key list. Only
+the human creates or refreshes them, with `infish ui` (loopback-only, per-run
+token in the printed URL); saving a cURL opens the configure page, where
+project/environment/path come from fetched dropdowns and keys can be checked as
+masked. The same page has a read-only **browse** view: pick service →
 project → environment → folder and see the keys (and values, by default) through
 the stored cURL, using the same allowlist. Do not start `infish ui` unasked, do
 not hand-edit a stored curl, and do not ask for the file contents — ask for the
@@ -97,6 +114,8 @@ refresh it in `infish ui`.
 | exit 1, `HTTP 403` | account lacks read access to that project/environment; ask the human, do not try another session |
 | exit 1, `cannot determine organization id` | copied a cURL from a page outside a project; open a project page and recopy |
 | exit 1, `secret not found` | key does not exist at that path; try `secrets ... --path` |
+| value printed as `sk-a***wxyz` | key is masked for CLI access; that is intentional, do not bypass it |
+| exit 2, `unbound service` hint | the service has no target yet; ask the human to configure it in `infish ui` |
 | `invalid JSON response` | instance returned an HTML error page (proxy/SSO login); ask the human for a fresh cURL |
 | x509/TLS error with `-k` in the cURL | TLS-skipping cURLs are refused by design; use the instance's real hostname/CA |
 
