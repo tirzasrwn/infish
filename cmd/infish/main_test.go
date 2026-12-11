@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"infish/internal/store"
 )
 
 func jwtFor(org string) string {
@@ -544,6 +546,9 @@ func TestHelpText(t *testing.T) {
 			"EXIT CODES",
 			"NOTES FOR AGENTS",
 			"skills/infish/SKILL.md",
+			"bound target",
+			"masked",
+			"infish -s api get DB_HOST",
 		} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("%v: help missing %q", args, want)
@@ -568,5 +573,278 @@ func TestForeignStoredCurlHint(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "curls/infish/") {
 		t.Fatalf("hint missing: %s", errOut)
+	}
+}
+
+// storedService writes api.curl plus an optional config for service "api" and
+// points INFISH_CURLS_DIR at the temp dir.
+func storedService(t *testing.T, srv *httptest.Server, cfg store.Config) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("INFISH_CURLS_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "api.curl"), []byte(curlText(srv)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.New(dir).WriteConfig("api", cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pathRecorder serves the endpoints needed by folders/secrets and records the
+// path query parameter of each call.
+func pathRecorder(t *testing.T, paths *[]string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/workspace/p1":
+			fmt.Fprint(w, `{"workspace":{"id":"p1"}}`)
+		case "/api/v1/folders":
+			*paths = append(*paths, "folders:"+r.URL.Query().Get("path"))
+			fmt.Fprint(w, `{}`)
+		case "/api/v3/secrets/raw":
+			*paths = append(*paths, "secrets:"+r.URL.Query().Get("secretPath"))
+			fmt.Fprint(w, `{}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+}
+
+func TestServiceConfigFillsSecretsDefaults(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+	storedService(t, srv, store.Config{Project: "p1", Environment: "prod"})
+
+	code, out, errOut := runCLI([]string{"-s", "api", "secrets"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, `"key":"ALPHA"`) {
+		t.Fatalf("out = %q", out)
+	}
+	var audit map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(errOut)), &audit); err != nil {
+		t.Fatalf("audit: %v (%q)", err, errOut)
+	}
+	if audit["project"] != "p1" || audit["env"] != "prod" || audit["path"] != "/" {
+		t.Fatalf("audit = %s", errOut)
+	}
+}
+
+func TestServiceConfigFillsEnvsFromZeroArgs(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+	storedService(t, srv, store.Config{Project: "p1", Environment: "prod"})
+
+	code, out, errOut := runCLI([]string{"-s", "api", "envs"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, `"slug":"prod"`) {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestServiceConfigFillsFoldersFromOneArg(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+	storedService(t, srv, store.Config{Project: "p1", Environment: "prod"})
+
+	code, _, errOut := runCLI([]string{"-s", "api", "folders", "prod"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	var audit map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(errOut)), &audit); err != nil {
+		t.Fatalf("audit: %v (%q)", err, errOut)
+	}
+	if audit["project"] != "p1" || audit["env"] != "prod" {
+		t.Fatalf("audit = %s", errOut)
+	}
+}
+
+func TestServiceConfigFillsGetFromOneArg(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+	storedService(t, srv, store.Config{Project: "p1", Environment: "prod"})
+
+	code, out, errOut := runCLI([]string{"-s", "api", "get", "ZED"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if out != `{"key":"ZED","value":"last","type":"shared","path":"/","comment":""}`+"\n" {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestServiceConfigPathDefaultAndExplicitOverride(t *testing.T) {
+	var paths []string
+	srv := pathRecorder(t, &paths)
+	defer srv.Close()
+	storedService(t, srv, store.Config{Project: "p1", Environment: "prod", Path: "/apis"})
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-s", "api", "secrets"}, "secrets:/apis"},
+		{[]string{"-s", "api", "folders"}, "folders:/apis"},
+		{[]string{"-s", "api", "secrets", "--path", "/chatbot"}, "secrets:/chatbot"},
+	} {
+		paths = nil
+		code, _, errOut := runCLI(tc.args, "", false)
+		if code != 0 {
+			t.Fatalf("%v: code=%d stderr=%s", tc.args, code, errOut)
+		}
+		if len(paths) != 1 || paths[0] != tc.want {
+			t.Fatalf("%v: paths = %v", tc.args, paths)
+		}
+	}
+}
+
+func TestServiceConfigExplicitArgsWin(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+	storedService(t, srv, store.Config{Project: "p1", Environment: "prod"})
+
+	code, _, errOut := runCLI([]string{"-s", "api", "secrets", "p1", "dev"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	var audit map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(errOut)), &audit); err != nil {
+		t.Fatalf("audit: %v (%q)", err, errOut)
+	}
+	if audit["env"] != "dev" {
+		t.Fatalf("audit = %s", errOut)
+	}
+}
+
+func TestBoundServiceStillRejectsWrongArgCounts(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+	storedService(t, srv, store.Config{Project: "p1", Environment: "prod"})
+
+	for _, args := range [][]string{
+		{"-s", "api", "get", "KEY", "EXTRA"},
+		{"-s", "api", "secrets", "p1", "prod", "EXTRA"},
+	} {
+		code, _, errOut := runCLI(args, "", false)
+		if code != 2 {
+			t.Fatalf("%v: code=%d stderr=%s", args, code, errOut)
+		}
+		if !strings.Contains(errOut, "usage:") {
+			t.Fatalf("%v: stderr = %q", args, errOut)
+		}
+	}
+}
+
+func TestUnboundServiceHint(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+	dir := t.TempDir()
+	t.Setenv("INFISH_CURLS_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "api.curl"), []byte(curlText(srv)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, errOut := runCLI([]string{"-s", "api", "secrets"}, "", false)
+	if code != 2 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(errOut, "infish ui") {
+		t.Fatalf("hint missing: %s", errOut)
+	}
+}
+
+func maskingSecrets() []map[string]string {
+	return []map[string]string{
+		{"secretKey": "DB_PASSWORD", "secretValue": "sk-abcdefwxyz"},
+		{"secretKey": "JWT_SECRET", "secretValue": "short"},
+		{"secretKey": "PLAIN", "secretValue": "visible"},
+	}
+}
+
+func maskedConfig() store.Config {
+	return store.Config{Project: "p1", Environment: "prod", MaskedKeys: []string{"DB_PASSWORD", "JWT_SECRET"}}
+}
+
+func TestMaskedValuesInJSON(t *testing.T) {
+	srv := fakeInfisical(t, maskingSecrets())
+	defer srv.Close()
+	storedService(t, srv, maskedConfig())
+
+	code, out, errOut := runCLI([]string{"-s", "api", "secrets"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, `"value":"sk-a***wxyz"`) {
+		t.Fatalf("long value not masked: %q", out)
+	}
+	if !strings.Contains(out, `"value":"***"`) {
+		t.Fatalf("short value not masked: %q", out)
+	}
+	if !strings.Contains(out, `"value":"visible"`) {
+		t.Fatalf("unmasked value changed: %q", out)
+	}
+}
+
+func TestMaskedValuesInTable(t *testing.T) {
+	srv := fakeInfisical(t, maskingSecrets())
+	defer srv.Close()
+	storedService(t, srv, maskedConfig())
+
+	code, out, errOut := runCLI([]string{"-s", "api", "secrets", "--table"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "sk-a***wxyz") || !strings.Contains(out, "***") {
+		t.Fatalf("table not masked: %q", out)
+	}
+	if strings.Contains(out, "sk-abcdefwxyz") {
+		t.Fatalf("table leaked value: %q", out)
+	}
+}
+
+func TestMaskedValuesInGet(t *testing.T) {
+	srv := fakeInfisical(t, maskingSecrets())
+	defer srv.Close()
+	storedService(t, srv, maskedConfig())
+
+	code, out, errOut := runCLI([]string{"-s", "api", "get", "DB_PASSWORD"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if out != `{"key":"DB_PASSWORD","value":"sk-a***wxyz","type":"","path":"/","comment":""}`+"\n" {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestMaskedValuesInExport(t *testing.T) {
+	srv := fakeInfisical(t, maskingSecrets())
+	defer srv.Close()
+	storedService(t, srv, maskedConfig())
+
+	code, out, errOut := runCLI([]string{"-s", "api", "export"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	want := "DB_PASSWORD=\"sk-a***wxyz\"\nJWT_SECRET=\"***\"\nPLAIN=visible\n"
+	if out != want {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestMaskedValuesNoValuesUnchanged(t *testing.T) {
+	srv := fakeInfisical(t, maskingSecrets())
+	defer srv.Close()
+	storedService(t, srv, maskedConfig())
+
+	code, out, errOut := runCLI([]string{"-s", "api", "secrets", "--no-values"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if strings.Contains(out, "***") || !strings.Contains(out, `"value":""`) {
+		t.Fatalf("out = %q", out)
 	}
 }
