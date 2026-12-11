@@ -1,0 +1,5 @@
+/bin/
+/curls/
+*.curl
+/curl.txt
+*.report.md

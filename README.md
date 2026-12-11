@@ -1,0 +1,41 @@
+# infish
+
+Read-only Infisical secrets from a cURL copied out of the Infisical web UI.
+
+Built like `portsh`/`doksh`/`doklog`/`pinhole`: the tool replays a request you
+copied from your own logged-in browser. It only sends `GET` to a fixed endpoint
+allowlist on the host in that cURL, so it can read but never change anything.
+Edits happen in the web UI.
+
+## Usage
+
+```sh
+xclip -selection clipboard -o | infish projects
+xclip -selection clipboard -o | infish secrets <project> prod
+xclip -selection clipboard -o | infish get <project> prod DB_URL
+
+infish --curl-file request.curl envs <project>
+infish secrets api prod            # stored curls/api.curl
+infish ui                          # loopback editor for curls/
+```
+
+Output is JSON by default; add `--table` for humans.
+
+## Read-only by construction
+
+- Only `GET`, only the endpoints listed in the design doc, only the cURL's host.
+- Redirects not followed.
+- Token, cookies and `refreshToken` never printed and never written to the audit
+  line on stderr.
+- This is accident prevention, not a security boundary. The copied session has
+  your account's privileges. Use an Infisical account with a Viewer role if the
+  boundary matters.
+
+Design: `docs/superpowers/specs/2026-12-11-infisical-readonly-cli-design.md`.
+
+## Build
+
+```sh
+make build   # bin/infish
+make test
+```
