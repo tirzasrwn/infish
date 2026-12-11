@@ -10,30 +10,26 @@ Edits happen in the web UI.
 ## Usage
 
 ```sh
-xclip -selection clipboard -o | infish projects
-xclip -selection clipboard -o | infish secrets <project> prod
-xclip -selection clipboard -o | infish get <project> prod DB_URL
-
-infish --curl-file request.curl envs <project>
-infish -s api secrets <project> prod   # stored curls/infish/api.curl
-infish ui                          # loopback editor + read-only secret browser
+infish my-api              # all secrets of the bound target
+infish my-api DATABASE_URL # one value
+infish my-api --export     # dotenv
+infish my-api --table
+infish ui                         # human: cURLs, targets, masking, browse
 ```
 
 Output is JSON by default; add `--table` for humans. `infish --help` prints the
-full reference (input modes, commands, flags, output, exit codes, agent notes).
+full reference.
 
-A stored service can be **bound** to a project/environment/path in `infish ui`
-(dropdowns fetched through its cURL), so the CLI can omit them:
+The CLI only knows a **service name**. Which project, environment and folder it
+reads is bound by the human in `infish ui`; there is no argument to point it
+elsewhere, and the audit line shows only the service name.
 
-```sh
-infish -s api secrets
-infish -s api get DB_HOST
-```
+A stored service is **bound** to a project/environment/path in `infish ui`
+(dropdowns fetched through its cURL). The CLI reads only that target.
 
 Keys marked **masked** in the same UI show a prefix/suffix mask in every CLI
 output (`sk-a***wxyz`, or `***` for short values); `export` writes that masked
-form. The real value is visible only in `infish ui`. Explicit arguments and
-`--path` still override the binding.
+form. The real value is visible only in `infish ui`.
 
 ## Read-only by construction
 

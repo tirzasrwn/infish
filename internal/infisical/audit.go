@@ -9,6 +9,7 @@ import (
 // carries no credentials, headers or secret values.
 type AuditLine struct {
 	Cmd     string `json:"cmd"`
+	Service string `json:"service,omitempty"`
 	Project string `json:"project,omitempty"`
 	Env     string `json:"env,omitempty"`
 	Path    string `json:"path,omitempty"`

@@ -1,6 +1,6 @@
 ---
 name: infish
-description: Read-only Infisical secrets inspection through the infish CLI, fed by a cURL copied from the Infisical web UI. Use to list projects and environments, read one secret or a whole environment, export a dotenv, or debug missing/expired sessions, 401/403, or wrong-host errors. Never use the Infisical API directly, the Infisical CLI, or read `curls/infish/` files.
+description: Read-only Infisical secrets inspection through the infish CLI, fed by a cURL copied from the Infisical web UI. Use to read every secret of one bound service, read a single key, export a dotenv, or debug missing/expired sessions, 401/403, masked values, or wrong-host errors. Never use the Infisical API directly, the Infisical CLI, or read `curls/infish/` files.
 ---
 
 # infish
@@ -36,12 +36,10 @@ change happens in the Infisical web UI.
 
 ## Get a session
 
-The human does one of:
-
-- DevTools → Network → any `/api/...` request → Copy as cURL, then pastes it or
-  pipes it: `xclip -selection clipboard -o | infish projects`.
-- Saves it once: `infish ui`, paste under a service name (`curls/infish/<service>.curl`).
-  Then agents call `infish -s <service> ...`.
+The human runs `infish ui`, pastes a cURL copied from DevTools → Network (any
+`/api/...` request) under a service name, then binds that service to one
+project/environment/folder on the configure page. Agents only receive the
+service name; the cURL never reaches them.
 
 A Chrome "Copy as cURL" carries both `Authorization: Bearer ...` and the
 `refreshToken` cookie; `infish` ignores the `Accept-Encoding` header and
@@ -51,42 +49,28 @@ mints an access token from it and retries once on 401.
 ## Commands
 
 ```bash
-infish projects                                  # [{id,name,slug}]
-infish envs <project>                            # [{name,slug}]
-infish folders <project> <env> [--path /]
-infish secrets <project> <env> [--path /] [--no-values] [--recursive]
-infish get <project> <env> KEY [--path /]
-infish export <project> <env> [--path /]         # dotenv lines
-
-infish -s api projects                           # stored curls/infish/api.curl
-infish --curl-file req.curl secrets demo prod
-infish --table ...                               # aligned columns for humans
+infish <service>                 # every secret of the bound target (JSON)
+infish <service> <KEY>           # one value, plain text
+infish <service> --export        # dotenv lines
+infish <service> --table         # aligned columns for humans
+infish <service> --no-values     # keys and metadata only
 ```
 
-- `<project>` is an ID or slug. `<env>` is the environment slug (`dev`,
-  `staging`, `prod`, ...). Run `projects` and `envs` first when unsure.
-- Output is JSON by default, sorted by key. Agents should parse JSON; use
-  `--table` only when showing output to a human.
-- `--no-values` keeps keys/metadata without values; use it when only names
-  matter.
-- `export` prints dotenv. Never redirect it into a tracked file.
-- `infish --help` prints the full reference: input modes, commands, flags, output
-  contract, exit codes and agent notes.
-- A stored service may be **bound** to one project/environment/path (set in
-  `infish ui` with fetched dropdowns). Then the target arguments are optional:
+A service name is the only target you can name. The human binds it to one
+project/environment/folder in `infish ui`; there is no flag, argument or input
+mode that points the CLI somewhere else. Do not ask for project, environment or
+folder names to "check something else" — ask the human to bind a service for it.
 
-```sh
-infish -s api secrets          # bound target
-infish -s api get DB_HOST
-infish -s api export
-```
-
-  Explicit arguments and `--path` still override the binding.
-- Exit codes: `0` ok, `1` API/runtime error, `2` usage (bad cURL, no input,
-  missing service file).
-- Every API command writes one JSON audit line to stderr; no token or secret
-  value appears in it.
-
+- Output is JSON by default (sorted by key); a single KEY prints the value and a
+  newline. Parse JSON; use `--table` only when showing a human.
+- `--no-values` lists keys without values.
+- `--export` prints dotenv lines for the bound target. Never redirect it into a
+  tracked file.
+- Exit codes: `0` ok, `1` API/runtime/unknown key, `2` usage (no service, extra
+  arguments, service missing or unbound, bad flags).
+- The audit line on stderr carries only `service`, `status`, `ms` — no project,
+  environment, path or value.
+- `infish --help` prints the full reference.
 ## Stored curls and the UI
 
 `curls/infish/<service>.curl` are live credentials and are gitignored. Next to
@@ -113,9 +97,9 @@ refresh it in `infish ui`.
 | exit 1, `HTTP 401` / `token expired` | access token dead and no usable refresh cookie; recopy the cURL or refresh the service in `infish ui` |
 | exit 1, `HTTP 403` | account lacks read access to that project/environment; ask the human, do not try another session |
 | exit 1, `cannot determine organization id` | copied a cURL from a page outside a project; open a project page and recopy |
-| exit 1, `secret not found` | key does not exist at that path; try `secrets ... --path` |
+| exit 1, `secret not found` | the key does not exist in the bound folder; ask the human whether it lives elsewhere |
 | value printed as `sk-a***wxyz` | key is masked for CLI access; that is intentional, do not bypass it |
-| exit 2, `unbound service` hint | the service has no target yet; ask the human to configure it in `infish ui` |
+| exit 2, `has no target` | the service is not bound yet; ask the human to configure it in `infish ui` |
 | `invalid JSON response` | instance returned an HTML error page (proxy/SSO login); ask the human for a fresh cURL |
 | x509/TLS error with `-k` in the cURL | TLS-skipping cURLs are refused by design; use the instance's real hostname/CA |
 
@@ -127,4 +111,4 @@ refresh it in `infish ui`.
 - Secrets are sensitive: fetch the one key the task needs, not a whole
   production environment, unless the human asked for the dump.
 - `curls/infish/` is infish's credential store (portsh/portlog/doklog keep theirs
-in `curls/<name>.curl`; never mix them). Read it only through `infish -s <name>`.
+in `curls/<name>.curl`; never mix them). Read it only through `infish <service>`.

@@ -1,5 +1,8 @@
 # infish — read-only Infisical browser-session CLI
 
+> Superseded in part by `2026-12-11-service-only-cli-design.md`: the CLI now
+> exposes only `infish <service> [KEY]`, not per-resource commands.
+
 ## Intent
 
 `infish` lets a human or an AI agent read Infisical secrets from the command
