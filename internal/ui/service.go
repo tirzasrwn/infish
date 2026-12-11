@@ -52,6 +52,9 @@ type servicePage struct {
 	Masked      map[string]bool
 	MaskedCount int
 	ShowValues  bool
+	Query       string
+	Filtered    int
+	Total       int
 	Err         string
 }
 
@@ -79,6 +82,7 @@ func (s *server) serviceGet(w http.ResponseWriter, r *http.Request) {
 		Path:       strings.TrimSpace(q.Get("path")),
 		Masked:     map[string]bool{},
 		ShowValues: q.Get("values") != "0",
+		Query:      strings.TrimSpace(q.Get("q")),
 	}
 	if p.Service == "" {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -142,6 +146,11 @@ func (s *server) serviceGet(w http.ResponseWriter, r *http.Request) {
 		s.serviceError(w, p, err)
 		return
 	}
+	p.Total = len(p.Secrets)
+	if p.Query != "" {
+		p.Secrets = filterSecrets(p.Secrets, p.Query)
+	}
+	p.Filtered = len(p.Secrets)
 	s.renderService(w, p)
 }
 
@@ -199,6 +208,31 @@ func (s *server) serviceError(w http.ResponseWriter, p servicePage, err error) {
 	s.renderService(w, p)
 }
 
+// filterSecrets keeps rows where every whitespace-separated term appears in the
+// key or the value, ignoring case. One box searches both fields: "db internal"
+// can match a key "DB_HOST" whose value is "db.internal".
+func filterSecrets(items []infisical.Secret, q string) []infisical.Secret {
+	terms := strings.Fields(strings.ToLower(q))
+	if len(terms) == 0 {
+		return items
+	}
+	out := items[:0:0]
+	for _, s := range items {
+		key, value := strings.ToLower(s.Key), strings.ToLower(s.Value)
+		all := true
+		for _, t := range terms {
+			if !strings.Contains(key, t) && !strings.Contains(value, t) {
+				all = false
+				break
+			}
+		}
+		if all {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // pathOptions lists root, the parents of the current folder, the folder itself
 // and its subfolders, so the folder dropdown can navigate both ways without an
 // extra button.
@@ -238,7 +272,7 @@ func parentPath(p string) string {
 }
 
 // serviceHref builds a /service URL for the given target, escaped for HTML.
-func serviceHref(name, project, env, path string, showValues bool) string {
+func serviceHref(name, project, env, path string, showValues bool, query string) string {
 	parts := []string{"name=" + url.QueryEscape(name)}
 	if project != "" {
 		parts = append(parts, "project="+url.QueryEscape(project))
@@ -251,6 +285,9 @@ func serviceHref(name, project, env, path string, showValues bool) string {
 	}
 	if !showValues {
 		parts = append(parts, "values=0")
+	}
+	if query != "" {
+		parts = append(parts, "q="+url.QueryEscape(query))
 	}
 	return "/service?" + strings.Join(parts, "&")
 }
