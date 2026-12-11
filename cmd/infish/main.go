@@ -51,9 +51,12 @@ COMMANDS
   <project> is a project ID or slug. <env> is an environment slug such as
   dev, staging or prod. Run "projects" and "envs" first when unsure.
 
-  With -s NAME, a service saved with a bound target in "infish ui" fills the
-  project, environment and --path you leave out. Explicit arguments and
-  --path always win.
+  With -s NAME, a service saved with a bound target in "infish ui" supplies
+  defaults. folders, secrets and export fill the project and environment when
+  you give no positionals; envs fills the project when you give none; get fills
+  the project and environment when you give only KEY. --path uses the bound path
+  unless you pass --path. Explicit arguments always win. Partial targets are not
+  shorthand: "secrets prod" is a usage error, not environment prod.
 
 FLAGS (may appear anywhere)
   --path PATH     secret/folder path, default /
@@ -153,6 +156,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer, piped bool) i
 	}
 
 	cmd := o.args[0]
+	st := store.New("")
 	if cmd == "ui" {
 		if len(o.args) != 1 {
 			return usageFail(stderr, errors.New("ui takes no arguments"))
@@ -161,7 +165,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer, piped bool) i
 		if addr == "" {
 			addr = "127.0.0.1:0"
 		}
-		if err := ui.Serve(ui.Options{Addr: addr, NoOpen: o.noOpen, Dir: store.New("").Dir}); err != nil {
+		if err := ui.Serve(ui.Options{Addr: addr, NoOpen: o.noOpen, Dir: st.Dir}); err != nil {
 			fmt.Fprintln(stderr, "infish:", err)
 			return 1
 		}
@@ -176,8 +180,9 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer, piped bool) i
 	// A stored service may carry a bound target; --curl and --curl-file have no
 	// config to read.
 	var cfg store.Config
-	if o.service != "" && o.curl == "" && o.curlFile == "" {
-		cfg, err = store.New("").ReadConfig(o.service)
+	stored := o.service != "" && o.curl == "" && o.curlFile == ""
+	if stored && configNeeded(cmd, len(o.args)-1) {
+		cfg, err = st.ReadConfig(o.service)
 		if err != nil {
 			return fail(stderr, err)
 		}
@@ -186,13 +191,13 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer, piped bool) i
 
 	if n := len(o.args) - 1; n < spec.min || n > spec.max {
 		err := fmt.Errorf("%s: wrong number of arguments", cmd)
-		if o.service != "" && o.curl == "" && o.curlFile == "" && !cfg.Bound() {
-			err = fmt.Errorf("%s; service %q has no target — run \"infish ui\" to set one, or pass the arguments", err, o.service)
+		if stored && !cfg.Bound() && configNeeded(cmd, n) {
+			err = fmt.Errorf("%s; no stored service or no bound target — run \"infish ui\" to set one, or pass the arguments", err)
 		}
 		return usageFail(stderr, err)
 	}
 
-	text, err := inputText(o, stdin, piped)
+	text, err := inputText(o, stdin, piped, st)
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -203,8 +208,20 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer, piped bool) i
 	return execute(cmd, o.args[1:], o, cfg, client, stdout, stderr)
 }
 
+// configNeeded reports whether cmd reads the service config. projects never
+// does, and envs only needs it to fill an omitted project.
+func configNeeded(cmd string, positionals int) bool {
+	switch cmd {
+	case "folders", "secrets", "get", "export":
+		return true
+	case "envs":
+		return positionals == 0
+	}
+	return false
+}
+
 // fillArgs replaces omitted positionals with the target bound to a stored
-// service. Explicit arguments always win.
+// service. Explicit arguments always win, and partial targets are not filled.
 func fillArgs(cmd string, args []string, cfg store.Config) []string {
 	if !cfg.Bound() {
 		return args
@@ -215,11 +232,8 @@ func fillArgs(cmd string, args []string, cfg store.Config) []string {
 			return []string{cfg.Project}
 		}
 	case "folders", "secrets", "export":
-		switch len(args) {
-		case 0:
+		if len(args) == 0 {
 			return []string{cfg.Project, cfg.Environment}
-		case 1:
-			return append([]string{cfg.Project}, args...)
 		}
 	case "get":
 		if len(args) == 1 {
@@ -301,6 +315,9 @@ func parseArgs(argv []string) (options, error) {
 			if err != nil {
 				return o, err
 			}
+			if v == "" {
+				return o, fmt.Errorf("%s needs a non-empty value", name)
+			}
 			o.path = v
 			o.pathSet = true
 		case "--addr":
@@ -319,7 +336,7 @@ func parseArgs(argv []string) (options, error) {
 	return o, nil
 }
 
-func inputText(o options, stdin io.Reader, piped bool) (string, error) {
+func inputText(o options, stdin io.Reader, piped bool, st *store.Store) (string, error) {
 	switch {
 	case o.curl != "":
 		return o.curl, nil
@@ -330,7 +347,7 @@ func inputText(o options, stdin io.Reader, piped bool) (string, error) {
 		}
 		return string(b), nil
 	case o.service != "":
-		text, err := store.New("").Read(o.service)
+		text, err := st.Read(o.service)
 		if err != nil {
 			return "", fmt.Errorf("%w: %v", infisical.ErrUsage, err)
 		}
@@ -484,13 +501,14 @@ func maskValues(items []infisical.Secret, cfg store.Config, noValues bool) {
 	}
 }
 
-// maskValue keeps the first and last four bytes of a long value and hides the
-// rest without revealing its length. Short values are fully hidden.
+// maskValue keeps the first and last four characters of a long value and hides
+// the rest without revealing its length. Short values are fully hidden.
 func maskValue(v string) string {
-	if len(v) <= 8 {
+	r := []rune(v)
+	if len(r) <= 8 {
 		return "***"
 	}
-	return v[:4] + "***" + v[len(v)-4:]
+	return string(r[:4]) + "***" + string(r[len(r)-4:])
 }
 
 func printJSON(stderr, stdout io.Writer, v any) int {

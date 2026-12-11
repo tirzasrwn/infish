@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"infish/internal/store"
 )
@@ -257,6 +258,21 @@ func TestUsageErrors(t *testing.T) {
 			t.Fatalf("%v: code = %d", args, code)
 		}
 		if !strings.Contains(errOut, "usage:") {
+			t.Fatalf("%v: stderr = %q", args, errOut)
+		}
+	}
+}
+
+func TestEmptyPathIsUsageError(t *testing.T) {
+	for _, args := range [][]string{
+		{"projects", "--path", ""},
+		{"projects", "--path="},
+	} {
+		code, _, errOut := runCLI(args, "", false)
+		if code != 2 {
+			t.Fatalf("%v: code=%d stderr=%s", args, code, errOut)
+		}
+		if !strings.Contains(errOut, "non-empty value") {
 			t.Fatalf("%v: stderr = %q", args, errOut)
 		}
 	}
@@ -547,6 +563,9 @@ func TestHelpText(t *testing.T) {
 			"NOTES FOR AGENTS",
 			"skills/infish/SKILL.md",
 			"bound target",
+			"no positionals",
+			"secrets prod",
+			"usage error",
 			"masked",
 			"infish -s api get DB_HOST",
 		} {
@@ -603,7 +622,7 @@ func pathRecorder(t *testing.T, paths *[]string) *httptest.Server {
 			fmt.Fprint(w, `{}`)
 		case "/api/v3/secrets/raw":
 			*paths = append(*paths, "secrets:"+r.URL.Query().Get("secretPath"))
-			fmt.Fprint(w, `{}`)
+			fmt.Fprint(w, `{"secrets":[{"secretKey":"K","secretValue":"v"}]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -645,21 +664,23 @@ func TestServiceConfigFillsEnvsFromZeroArgs(t *testing.T) {
 	}
 }
 
-func TestServiceConfigFillsFoldersFromOneArg(t *testing.T) {
+func TestServiceConfigDoesNotFillOnePositional(t *testing.T) {
 	srv := fakeInfisical(t, defaultSecrets())
 	defer srv.Close()
 	storedService(t, srv, store.Config{Project: "p1", Environment: "prod"})
 
-	code, _, errOut := runCLI([]string{"-s", "api", "folders", "prod"}, "", false)
-	if code != 0 {
-		t.Fatalf("code=%d stderr=%s", code, errOut)
-	}
-	var audit map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(errOut)), &audit); err != nil {
-		t.Fatalf("audit: %v (%q)", err, errOut)
-	}
-	if audit["project"] != "p1" || audit["env"] != "prod" {
-		t.Fatalf("audit = %s", errOut)
+	for _, args := range [][]string{
+		{"-s", "api", "folders", "prod"},
+		{"-s", "api", "secrets", "p1"},
+		{"-s", "api", "export", "prod"},
+	} {
+		code, _, errOut := runCLI(args, "", false)
+		if code != 2 {
+			t.Fatalf("%v: code=%d stderr=%s", args, code, errOut)
+		}
+		if !strings.Contains(errOut, "usage:") {
+			t.Fatalf("%v: stderr = %q", args, errOut)
+		}
 	}
 }
 
@@ -689,7 +710,11 @@ func TestServiceConfigPathDefaultAndExplicitOverride(t *testing.T) {
 	}{
 		{[]string{"-s", "api", "secrets"}, "secrets:/apis"},
 		{[]string{"-s", "api", "folders"}, "folders:/apis"},
+		{[]string{"-s", "api", "get", "K"}, "secrets:/apis"},
+		{[]string{"-s", "api", "export"}, "secrets:/apis"},
 		{[]string{"-s", "api", "secrets", "--path", "/chatbot"}, "secrets:/chatbot"},
+		{[]string{"-s", "api", "get", "K", "--path", "/chatbot"}, "secrets:/chatbot"},
+		{[]string{"-s", "api", "export", "--path", "/chatbot"}, "secrets:/chatbot"},
 	} {
 		paths = nil
 		code, _, errOut := runCLI(tc.args, "", false)
@@ -717,6 +742,34 @@ func TestServiceConfigExplicitArgsWin(t *testing.T) {
 	}
 	if audit["env"] != "dev" {
 		t.Fatalf("audit = %s", errOut)
+	}
+}
+
+func TestServiceConfigExplicitArgsWinAtRequest(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/workspace/p1":
+			fmt.Fprint(w, `{"workspace":{"id":"p1"}}`)
+		case "/api/v1/workspace/p2":
+			fmt.Fprint(w, `{"workspace":{"id":"p2"}}`)
+		case "/api/v3/secrets/raw":
+			q := r.URL.Query()
+			got = append(got, q.Get("workspaceId")+":"+q.Get("environment"))
+			fmt.Fprint(w, `{"secrets":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	storedService(t, srv, store.Config{Project: "p1", Environment: "prod"})
+
+	code, _, errOut := runCLI([]string{"-s", "api", "secrets", "p2", "dev"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if len(got) != 1 || got[0] != "p2:dev" {
+		t.Fatalf("request target = %v", got)
 	}
 }
 
@@ -752,8 +805,67 @@ func TestUnboundServiceHint(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("code=%d stderr=%s", code, errOut)
 	}
+	if !strings.Contains(errOut, "no stored service or no bound target") {
+		t.Fatalf("hint missing: %s", errOut)
+	}
 	if !strings.Contains(errOut, "infish ui") {
 		t.Fatalf("hint missing: %s", errOut)
+	}
+}
+
+func TestCorruptConfigOnlyAffectsCommandsThatUseIt(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+	dir := t.TempDir()
+	t.Setenv("INFISH_CURLS_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "api.curl"), []byte(curlText(srv)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "api.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{
+		{"-s", "api", "projects"},
+		{"-s", "api", "envs", "p1"},
+	} {
+		code, _, errOut := runCLI(args, "", false)
+		if code != 0 {
+			t.Fatalf("%v: code=%d stderr=%s", args, code, errOut)
+		}
+	}
+	for _, args := range [][]string{
+		{"-s", "api", "secrets"},
+		{"-s", "api", "folders"},
+	} {
+		code, _, errOut := runCLI(args, "", false)
+		if code != 1 {
+			t.Fatalf("%v: code=%d stderr=%s", args, code, errOut)
+		}
+		if !strings.Contains(errOut, "parse") {
+			t.Fatalf("%v: stderr = %q", args, errOut)
+		}
+	}
+}
+
+func TestMaskValue(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"", "***"},
+		{"1234567", "***"},
+		{"12345678", "***"},
+		{"123456789", "1234***6789"},
+		{"héllo-wörld", "héll***örld"},
+		{"秘密の値です秘密の値", "秘密の値***秘密の値"},
+	} {
+		got := maskValue(tc.in)
+		if got != tc.want {
+			t.Fatalf("maskValue(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+		if !utf8.ValidString(got) {
+			t.Fatalf("maskValue(%q) = %q is not valid UTF-8", tc.in, got)
+		}
 	}
 }
 
@@ -786,6 +898,11 @@ func TestMaskedValuesInJSON(t *testing.T) {
 	}
 	if !strings.Contains(out, `"value":"visible"`) {
 		t.Fatalf("unmasked value changed: %q", out)
+	}
+	for _, raw := range []string{"sk-abcdefwxyz", "short"} {
+		if strings.Contains(errOut, raw) {
+			t.Fatalf("stderr leaked %q: %q", raw, errOut)
+		}
 	}
 }
 
