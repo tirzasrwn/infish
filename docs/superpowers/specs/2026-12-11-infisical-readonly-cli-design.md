@@ -53,7 +53,7 @@ Global input flags (mutually exclusive, first match wins):
 ```text
 --curl-file PATH        read the copied cURL from a file
 --curl TEXT             inline cURL (rarely useful in a shell)
-<service> positional    where a command takes a service, read curls/<service>.curl
+-s, --service NAME      read curls/<NAME>.curl
 stdin                   pipe: xclip -selection clipboard -o | infish projects
 ```
 

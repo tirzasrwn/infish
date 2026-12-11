@@ -15,7 +15,7 @@ xclip -selection clipboard -o | infish secrets <project> prod
 xclip -selection clipboard -o | infish get <project> prod DB_URL
 
 infish --curl-file request.curl envs <project>
-infish secrets api prod            # stored curls/api.curl
+infish -s api secrets <project> prod   # stored curls/api.curl
 infish ui                          # loopback editor for curls/
 ```
 
