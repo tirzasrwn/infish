@@ -417,3 +417,78 @@ func TestGitIgnoreWarningAncestor(t *testing.T) {
 		t.Fatalf("dir covered by ancestor entry warned about %q", entry)
 	}
 }
+
+func TestSameOriginAllowedWithMismatchedHostHeader(t *testing.T) {
+	dir, srv := newTestServer(t)
+	cookie := authCookie(t, srv)
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/save", strings.NewReader(url.Values{"name": {"api"}, "curl": {"curl x"}}.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "http://proxy.example")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.AddCookie(cookie)
+	resp, err := noRedirectClient().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303", resp.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "api.curl")); err != nil {
+		t.Fatalf("file not written: %v", err)
+	}
+}
+
+func TestCrossOriginPostWithCrossSiteFetchRefused(t *testing.T) {
+	dir, srv := newTestServer(t)
+	cookie := authCookie(t, srv)
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/save", strings.NewReader(url.Values{"name": {"api"}, "curl": {"curl x"}}.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "http://evil.example")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.AddCookie(cookie)
+	resp, err := noRedirectClient().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", resp.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "api.curl")); !os.IsNotExist(err) {
+		t.Fatalf("cross-site POST wrote a file: %v", err)
+	}
+}
+
+func TestSameOriginAllowedBehindForwardedHost(t *testing.T) {
+	dir, srv := newTestServer(t)
+	cookie := authCookie(t, srv)
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/save", strings.NewReader(url.Values{"name": {"api"}, "curl": {"curl x"}}.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "https://infish.example")
+	req.Header.Set("X-Forwarded-Host", "infish.example")
+	req.AddCookie(cookie)
+	resp, err := noRedirectClient().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303", resp.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "api.curl")); err != nil {
+		t.Fatalf("file not written: %v", err)
+	}
+}

@@ -161,7 +161,9 @@ func (s *server) requireToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			if !sameOrigin(r) {
-				http.Error(w, "forbidden", http.StatusForbidden)
+				// The origin host and the Host header are not secrets; showing
+				// them makes a proxy/port-forward mismatch diagnosable.
+				http.Error(w, fmt.Sprintf("forbidden: Origin %q does not match Host %q; open the printed URL unchanged or set a proxy that preserves Host", r.Header.Get("Origin"), r.Host), http.StatusForbidden)
 				return
 			}
 			if r.Method == http.MethodPost && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
@@ -189,11 +191,25 @@ func (s *server) requireToken(next http.Handler) http.Handler {
 }
 
 func sameOrigin(r *http.Request) bool {
+	// Browsers set this header themselves and a cross-site page cannot forge
+	// it. It also stays right behind a loopback proxy or port forward whose
+	// Host header differs from the page origin.
+	if r.Header.Get("Sec-Fetch-Site") == "same-origin" {
+		return true
+	}
 	origin := r.Header.Get("Origin")
 	if origin == "" {
 		return true
 	}
-	return originHost(origin) == r.Host
+	if originHost(origin) == r.Host {
+		return true
+	}
+	// A reverse proxy may rewrite Host while forwarding the public one. A
+	// cross-site page cannot set X-Forwarded-Host, so this is not a bypass.
+	if fwd := r.Header.Get("X-Forwarded-Host"); fwd != "" && originHost(origin) == fwd {
+		return true
+	}
+	return false
 }
 
 func originHost(origin string) string {
