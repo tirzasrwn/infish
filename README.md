@@ -19,7 +19,8 @@ infish -s api secrets <project> prod   # stored curls/api.curl
 infish ui                          # loopback editor for curls/
 ```
 
-Output is JSON by default; add `--table` for humans.
+Output is JSON by default; add `--table` for humans. `infish --help` prints the
+full reference (input modes, commands, flags, output, exit codes, agent notes).
 
 ## Read-only by construction
 

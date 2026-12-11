@@ -66,6 +66,8 @@ infish --table ...                               # aligned columns for humans
 - `--no-values` keeps keys/metadata without values; use it when only names
   matter.
 - `export` prints dotenv. Never redirect it into a tracked file.
+- `infish --help` prints the full reference: input modes, commands, flags, output
+  contract, exit codes and agent notes.
 - Exit codes: `0` ok, `1` API/runtime error, `2` usage (bad cURL, no input,
   missing service file).
 - Every API command writes one JSON audit line to stderr; no token or secret

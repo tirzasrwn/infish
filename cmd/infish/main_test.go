@@ -525,3 +525,32 @@ func TestExportRejectsUnsafeKey(t *testing.T) {
 		t.Fatalf("stderr = %q", errOut)
 	}
 }
+
+func TestHelpText(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}} {
+		code, out, errOut := runCLI(args, "", false)
+		if code != 0 {
+			t.Fatalf("%v: code=%d stderr=%s", args, code, errOut)
+		}
+		for _, want := range []string{
+			"READ-ONLY BY DESIGN",
+			"INPUT — one of these",
+			"COMMANDS",
+			"projects",
+			"get <project> <env> KEY",
+			"--no-values",
+			"OUTPUT",
+			"JSON by default",
+			"EXIT CODES",
+			"NOTES FOR AGENTS",
+			"skills/infish/SKILL.md",
+		} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("%v: help missing %q", args, want)
+			}
+		}
+		if strings.Contains(out, "usageLine") {
+			t.Fatalf("%v: help looks like the one-line usage", args)
+		}
+	}
+}

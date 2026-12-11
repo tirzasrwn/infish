@@ -19,6 +19,80 @@ import (
 
 const usageLine = "usage: infish [--curl TEXT | --curl-file PATH | -s NAME] projects | envs <project> | folders <project> <env> [--path P] | secrets <project> <env> [--path P] [--no-values] [--recursive] | get <project> <env> KEY [--path P] | export <project> <env> [--path P] | ui [--addr ADDR] [--no-open]"
 
+const helpText = `infish — read-only Infisical secrets from a cURL copied out of the web UI
+
+READ-ONLY BY DESIGN
+  Replays your logged-in Infisical browser session against a fixed allowlist of
+  GET endpoints on the same host, and nothing else. The only other request is
+  POST /api/v1/auth/token, which exchanges a refreshToken cookie for an access
+  token. Create, update and delete secrets in the Infisical web UI.
+  Accident prevention, not a permission boundary: the copied session carries
+  your account's privileges. Use a Viewer account if that matters.
+  The bearer token, cookies and refreshToken are never printed or logged.
+
+INPUT — one of these, in this precedence order
+  --curl TEXT          inline cURL command
+  --curl-file PATH     cURL saved in a file
+  -s, --service NAME   stored curls/NAME.curl (see "infish ui")
+  stdin                a piped cURL: xclip -selection clipboard -o | infish ...
+
+  In the browser: DevTools -> Network -> a GET /api/... request ->
+  Copy as cURL. A cURL with only the refreshToken cookie works too.
+
+COMMANDS
+  projects                          list projects: [{id,name,slug}]
+  envs <project>                    environments of a project: [{name,slug}]
+  folders <project> <env>           folders at --path: [{name,path}]
+  secrets <project> <env>           secrets with values, sorted by key
+  get <project> <env> KEY           one secret by key
+  export <project> <env>            dotenv lines (KEY=value) to stdout
+  ui                                loopback-only editor for stored curls
+
+  <project> is a project ID or slug. <env> is an environment slug such as
+  dev, staging or prod. Run "projects" and "envs" first when unsure.
+
+FLAGS (may appear anywhere)
+  --path PATH     secret/folder path, default /
+  --recursive     include subfolders (secrets/export)
+  --no-values     keys and metadata only, no secret values (secrets)
+  --table         aligned columns for humans instead of JSON
+  -h, --help      this text
+  --addr ADDR     ui bind address, default 127.0.0.1:0 (loopback only)
+  --no-open       ui: print the URL without opening a browser
+
+OUTPUT
+  JSON by default, so an agent can parse it. One JSON audit line per API call
+  goes to stderr: cmd, project, env, path, status, ms — never a token or value.
+  Secret values are only in stdout, and only when the command asks for them.
+
+EXIT CODES
+  0  success
+  1  API, network, TLS or runtime error (401/403, bad response, secret missing)
+  2  usage error (no or invalid cURL, bad flag, wrong arguments)
+
+EXAMPLES
+  # human, one-off
+  xclip -selection clipboard -o | infish projects
+  xclip -selection clipboard -o | infish secrets billing prod --table
+  xclip -selection clipboard -o | infish get billing prod DATABASE_URL
+
+  # stored sessions
+  infish ui                       # human pastes/refreshes curls/NAME.curl
+  infish -s api envs billing
+  infish -s api secrets billing prod --no-values
+
+  # agent
+  infish -s api envs billing
+  infish --curl-file /tmp/req.curl get billing prod STRIPE_KEY
+
+NOTES FOR AGENTS
+  Parse the JSON output; use --table only when showing a human. Ask for a
+  service name instead of reading curls/ (live credentials). Never attempt
+  writes, never print the cURL or token, and fetch only the keys the task needs.
+
+More: README.md, skills/infish/SKILL.md, docs/superpowers/specs/.
+`
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, stdinIsPipe(os.Stdin)))
 }
@@ -63,7 +137,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer, piped bool) i
 		return usageFail(stderr, err)
 	}
 	if o.help || (len(o.args) > 0 && o.args[0] == "help") {
-		fmt.Fprintln(stdout, usageLine)
+		fmt.Fprint(stdout, helpText)
 		return 0
 	}
 	if len(o.args) == 0 {
