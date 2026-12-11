@@ -375,3 +375,19 @@ func TestSelectorsAutoSubmit(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceHTMLIsBalanced(t *testing.T) {
+	_, srv, dir := newServiceServer(t)
+	st := store.New(dir)
+	if err := st.WriteConfig("api", store.Config{Project: "p1", Environment: "prod", Path: "/apis"}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := getAuthed(t, srv, "/service?name=api")
+	for _, tag := range []string{"form", "div", "select", "table"} {
+		open := strings.Count(body, "<"+tag) - strings.Count(body, "<"+tag+"/")
+		closed := strings.Count(body, "</"+tag+">")
+		if open != closed {
+			t.Fatalf("%s tags unbalanced: %d open, %d closed", tag, open, closed)
+		}
+	}
+}
