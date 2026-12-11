@@ -357,6 +357,11 @@ func (c *Client) findWorkspace(ctx context.Context, project string) (workspace, 
 	ws, err := c.fetchWorkspace(ctx, "/api/v1/workspace/"+project)
 	if err != nil && (statusOf(err) == http.StatusNotFound || statusOf(err) == http.StatusBadRequest) {
 		ws, err = c.fetchWorkspace(ctx, "/api/v1/workspace/slug/"+project)
+		if err != nil && (statusOf(err) == http.StatusNotFound || statusOf(err) == http.StatusBadRequest) {
+			// Older instances have no slug route; match the slug from the
+			// project list the user can already see.
+			ws, err = c.workspaceBySlug(ctx, project)
+		}
 		if err == nil && ws.ID != "" && ws.Environments == nil {
 			// The slug lookup answers with the workspace id; the detail call
 			// carries environments and the display name.
@@ -376,6 +381,22 @@ func (c *Client) findWorkspace(ctx context.Context, project string) (workspace, 
 		c.workspaces[ws.Slug] = ws
 	}
 	return ws, nil
+}
+
+// workspaceBySlug finds a project by slug through the project list, for
+// instances without the /workspace/slug route.
+func (c *Client) workspaceBySlug(ctx context.Context, slug string) (workspace, error) {
+	projects, err := c.Projects(ctx)
+	if err != nil {
+		return workspace{}, err
+	}
+	for _, p := range projects {
+		if p.Slug != slug {
+			continue
+		}
+		return c.fetchWorkspace(ctx, "/api/v1/workspace/"+p.ID)
+	}
+	return workspace{}, fmt.Errorf("project %q: not found in the project list", slug)
 }
 
 func (c *Client) fetchWorkspace(ctx context.Context, path string) (workspace, error) {
@@ -420,6 +441,11 @@ func (c *Client) Folders(ctx context.Context, project, env, path string) ([]Fold
 	}
 	if out.Folders == nil {
 		return []Folder{}, nil
+	}
+	for i := range out.Folders {
+		if out.Folders[i].Path == "" {
+			out.Folders[i].Path = strings.TrimSuffix(pathOrRoot(path), "/") + "/" + out.Folders[i].Name
+		}
 	}
 	return out.Folders, nil
 }

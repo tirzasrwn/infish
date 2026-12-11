@@ -581,3 +581,53 @@ func TestAPIErrorBodyTruncated(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+// Older instances answer 404 for /workspace/slug; the slug must still resolve
+// through the project list.
+func TestEnvironmentsResolveSlugViaProjectList(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/organizations/org1/workspaces":
+			fmt.Fprint(w, `{"workspaces":[{"id":"p1","name":"API","slug":"api"}]}`)
+		case "/api/v1/workspace/api", "/api/v1/workspace/slug/api":
+			http.NotFound(w, r)
+		case "/api/v1/workspace/p1":
+			fmt.Fprint(w, `{"workspace":{"id":"p1","name":"API","slug":"api","environments":[{"name":"Production","slug":"prod"}]}}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	c := newClient(t, srv, jwtFor("org1"), "")
+	envs, err := c.Environments(t.Context(), "api")
+	if err != nil {
+		t.Fatalf("Environments: %v", err)
+	}
+	if len(envs) != 1 || envs[0].Slug != "prod" {
+		t.Fatalf("envs = %+v", envs)
+	}
+}
+
+func TestFoldersFillMissingPath(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/workspace/p1":
+			fmt.Fprint(w, `{"workspace":{"id":"p1"}}`)
+		case "/api/v1/folders":
+			fmt.Fprint(w, `{"folders":[{"name":"apis","path":""},{"name":"jobs","path":"/jobs"}]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	c := newClient(t, srv, jwtFor("org1"), "")
+	folders, err := c.Folders(t.Context(), "p1", "prod", "/")
+	if err != nil {
+		t.Fatalf("Folders: %v", err)
+	}
+	if len(folders) != 2 || folders[0].Path != "/apis" || folders[1].Path != "/jobs" {
+		t.Fatalf("folders = %+v", folders)
+	}
+}
