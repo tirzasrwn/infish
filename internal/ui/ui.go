@@ -286,8 +286,9 @@ func modTime(path string) string {
 }
 
 type editPage struct {
-	Name string
-	Curl string
+	Name      string
+	Curl      string
+	CloneFrom string
 }
 
 func (s *server) handleEdit(w http.ResponseWriter, r *http.Request) {
@@ -295,7 +296,8 @@ func (s *server) handleEdit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	p := editPage{Name: strings.TrimSpace(r.URL.Query().Get("name"))}
+	q := r.URL.Query()
+	p := editPage{Name: strings.TrimSpace(q.Get("name"))}
 	if p.Name != "" {
 		text, err := s.st.Read(p.Name)
 		if err != nil {
@@ -303,8 +305,27 @@ func (s *server) handleEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.Curl = text
+		if q.Get("clone") != "" {
+			p.CloneFrom = p.Name
+			p.Name = s.freeName(p.Name)
+		}
 	}
 	renderPage(w, template.Must(template.New("edit").Parse(editHTML)), p)
+}
+
+// freeName suggests a new service name based on base, suffixing -copy, -copy2,
+// ... when the name is taken.
+func (s *server) freeName(base string) string {
+	names, _ := s.st.List()
+	taken := map[string]bool{}
+	for _, n := range names {
+		taken[n] = true
+	}
+	candidate := base + "-copy"
+	for i := 2; taken[candidate]; i++ {
+		candidate = base + "-copy" + strconv.Itoa(i)
+	}
+	return candidate
 }
 
 func (s *server) handleSave(w http.ResponseWriter, r *http.Request) {
@@ -332,8 +353,12 @@ func (s *server) handleSave(w http.ResponseWriter, r *http.Request) {
 		}
 		cfg := store.Config{}
 		haveCfg := false
-		if original != "" {
-			c, err := s.st.ReadConfig(original)
+		source := original
+		if source == "" {
+			source = strings.TrimSpace(r.PostFormValue("clone_from"))
+		}
+		if source != "" {
+			c, err := s.st.ReadConfig(source)
 			if err == nil && c.Bound() || len(c.MaskedKeys) > 0 {
 				cfg, haveCfg = c, true
 			}

@@ -463,3 +463,54 @@ func TestFilterIsClientSide(t *testing.T) {
 		t.Fatal("server-side search query input still rendered")
 	}
 }
+
+func TestClonePageSuggestsNameAndCopiesConfig(t *testing.T) {
+	_, srv, dir := newServiceServer(t)
+	st := store.New(dir)
+	if err := st.WriteConfig("api", store.Config{Project: "p1", Environment: "prod", Path: "/apis", MaskedKeys: []string{"DB_PASSWORD"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := getAuthed(t, srv, "/edit?name=api&clone=1")
+	if code != 200 {
+		t.Fatalf("status = %d", code)
+	}
+	for _, want := range []string{`value="api-copy"`, `name="clone_from" value="api"`, "CURL-MARKER-TOKEN"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("clone page missing %q", want)
+		}
+	}
+
+	resp := formPost(t, srv, "/save", url.Values{
+		"name":       {"api-copy"},
+		"original":   {""},
+		"clone_from": {"api"},
+		"curl":       {storedCurl},
+	}, authCookie(t, srv))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save status = %d", resp.StatusCode)
+	}
+	cfg, err := st.ReadConfig("api-copy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Project != "p1" || cfg.Environment != "prod" || cfg.Path != "/apis" || len(cfg.MaskedKeys) != 1 {
+		t.Fatalf("cloned config = %+v", cfg)
+	}
+	if got, err := st.Read("api-copy"); err != nil || !strings.Contains(got, "CURL-MARKER-TOKEN") {
+		t.Fatalf("cloned curl = %q, %v", got, err)
+	}
+}
+
+func TestCloneNameAvoidsExisting(t *testing.T) {
+	_, srv, dir := newServiceServer(t)
+	st := store.New(dir)
+	if err := st.Write("api-copy", storedCurl); err != nil {
+		t.Fatal(err)
+	}
+	_, body := getAuthed(t, srv, "/edit?name=api&clone=1")
+	if !strings.Contains(body, `value="api-copy2"`) {
+		t.Fatalf("collision not resolved: %s", body)
+	}
+}

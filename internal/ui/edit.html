@@ -42,7 +42,8 @@
     environment, folder and masked keys are picked.</p>
 
   <form method="post" action="/save">
-    <input type="hidden" name="original" value="{{.Name}}">
+    <input type="hidden" name="original" value="{{if not .CloneFrom}}{{.Name}}{{end}}">
+    {{if .CloneFrom}}<input type="hidden" name="clone_from" value="{{.CloneFrom}}">{{end}}
     <div class="field">
       <label for="name">service name</label>
       <input id="name" type="text" name="name" value="{{.Name}}" required

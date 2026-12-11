@@ -70,6 +70,7 @@
         <td class="target">{{.Updated}}</td>
         <td class="actions">
           <a class="btn" href="/service?name={{.Name}}">open</a>
+          <a class="btn" href="/edit?name={{.Name}}&clone=1">clone</a>
           <a class="btn" href="/edit?name={{.Name}}">edit cURL</a>
           <form method="post" action="/delete">
             <input type="hidden" name="name" value="{{.Name}}">
