@@ -1,7 +1,30 @@
 // Package ui serves a loopback-only editor for the stored cURLs.
 package ui
 
-import "errors"
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	_ "embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"html/template"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+
+	"infish/internal/store"
+)
+
+//go:embed ui.html
+var uiHTML string
+
+const cookieName = "infish_ui"
 
 type Options struct {
 	Addr   string
@@ -9,4 +32,300 @@ type Options struct {
 	Dir    string
 }
 
-func Serve(o Options) error { return errors.New("not implemented") }
+// Serve runs the editor on a loopback address until the process is stopped.
+func Serve(o Options) error {
+	addr, err := normalizeAddr(o.Addr)
+	if err != nil {
+		return err
+	}
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return err
+	}
+	token := hex.EncodeToString(b[:])
+
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	tcp, ok := ln.Addr().(*net.TCPAddr)
+	if !ok || !tcp.IP.IsLoopback() {
+		ln.Close()
+		return fmt.Errorf("refusing to serve on non-loopback address %s", ln.Addr())
+	}
+
+	url := "http://" + ln.Addr().String() + "/?t=" + token
+	fmt.Fprintln(os.Stdout, url)
+	if !o.NoOpen {
+		go func() {
+			if err := openBrowser(url); err != nil {
+				fmt.Fprintln(os.Stderr, "open browser:", err)
+			}
+		}()
+	}
+	return http.Serve(ln, NewHandler(o.Dir, token))
+}
+
+// normalizeAddr accepts only host:port values whose host is loopback.
+func normalizeAddr(addr string) (string, error) {
+	if addr == "" {
+		return "127.0.0.1:0", nil
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", fmt.Errorf("invalid --addr %q: use loopback host:port", addr)
+	}
+	if p, err := strconv.Atoi(port); err != nil || p < 0 || p > 65535 {
+		return "", fmt.Errorf("invalid port in --addr %q", addr)
+	}
+	if strings.EqualFold(host, "localhost") {
+		return net.JoinHostPort(host, port), nil
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return "", fmt.Errorf("--addr host %q is not an IP address or localhost", host)
+	}
+	if !ip.IsLoopback() {
+		return "", fmt.Errorf("--addr %q is not loopback; the editor refuses non-local access", addr)
+	}
+	return net.JoinHostPort(host, port), nil
+}
+
+func openBrowser(url string) error {
+	path, err := exec.LookPath("xdg-open")
+	if err != nil {
+		return errors.New("xdg-open not found")
+	}
+	cmd := exec.Command(path, url)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
+
+// NewHandler returns the authenticated editor handler for the store at dir.
+// The token is the per-run secret printed in the URL.
+func NewHandler(dir, token string) http.Handler {
+	s := &server{
+		st:    store.New(dir),
+		token: token,
+		tpl:   template.Must(template.New("ui").Parse(uiHTML)),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", s.handleList)
+	mux.HandleFunc("/save", s.handleSave)
+	mux.HandleFunc("/delete", s.handleDelete)
+	return s.requireToken(mux)
+}
+
+type server struct {
+	st    *store.Store
+	token string
+	tpl   *template.Template
+	// mu serialises the existence check and write in save and delete.
+	mu sync.Mutex
+}
+
+// requireToken accepts the per-run token in the query (setting a cookie) or the
+// cookie it set earlier. Mutations must be same-origin form posts.
+func (s *server) requireToken(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			if !sameOrigin(r) {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			if r.Method == http.MethodPost && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+				http.Error(w, "unsupported media type", http.StatusUnsupportedMediaType)
+				return
+			}
+		}
+		if t := r.URL.Query().Get("t"); t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(s.token)) == 1 {
+			http.SetCookie(w, &http.Cookie{
+				Name:     cookieName,
+				Value:    s.token,
+				Path:     "/",
+				HttpOnly: true,
+				SameSite: http.SameSiteStrictMode,
+			})
+			next.ServeHTTP(w, r)
+			return
+		}
+		if c, err := r.Cookie(cookieName); err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(s.token)) == 1 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	})
+}
+
+func sameOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	return originHost(origin) == r.Host
+}
+
+func originHost(origin string) string {
+	if i := strings.Index(origin, "://"); i >= 0 {
+		origin = origin[i+3:]
+	}
+	if i := strings.IndexAny(origin, "/?#"); i >= 0 {
+		origin = origin[:i]
+	}
+	return origin
+}
+
+type row struct {
+	Name    string
+	Curl    string
+	Updated string
+}
+
+type page struct {
+	StorePath string
+	Rows      []row
+	GitWarn   bool
+	GitEntry  string
+}
+
+func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	names, err := s.st.List()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	p := page{}
+	if abs, err := filepath.Abs(s.st.Dir); err == nil {
+		p.StorePath = abs
+	}
+	p.GitWarn, p.GitEntry = gitIgnoreWarning(s.st.Dir)
+	for _, name := range names {
+		text, err := s.st.Read(name)
+		if err != nil {
+			continue
+		}
+		p.Rows = append(p.Rows, row{Name: name, Curl: text, Updated: modTime(s.st.Path(name))})
+	}
+	s.render(w, p)
+}
+
+func modTime(path string) string {
+	if fi, err := os.Stat(path); err == nil {
+		return fi.ModTime().Format("2006-01-02 15:04")
+	}
+	return ""
+}
+
+func (s *server) handleSave(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	original := strings.TrimSpace(r.PostFormValue("original"))
+	text := r.PostFormValue("curl")
+
+	status, err := func() (int, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if name != original {
+			_, err := s.st.Read(name)
+			switch {
+			case err == nil:
+				return http.StatusConflict, fmt.Errorf("%q already exists; edit that service or delete it first", name)
+			case errors.Is(err, store.ErrName):
+				return http.StatusBadRequest, err
+			case !errors.Is(err, os.ErrNotExist):
+				return http.StatusInternalServerError, err
+			}
+		}
+		if err := s.st.Write(name, text); err != nil {
+			if errors.Is(err, store.ErrName) || strings.TrimSpace(text) == "" {
+				return http.StatusBadRequest, err
+			}
+			return http.StatusInternalServerError, err
+		}
+		return http.StatusSeeOther, nil
+	}()
+	if err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	status, err := func() (int, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if err := s.st.Delete(name); err != nil {
+			if errors.Is(err, store.ErrName) {
+				return http.StatusBadRequest, err
+			}
+			return http.StatusInternalServerError, err
+		}
+		return http.StatusSeeOther, nil
+	}()
+	if err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *server) render(w http.ResponseWriter, p page) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = s.tpl.Execute(w, p)
+}
+
+// gitIgnoreWarning reports the repo-relative entry expected in the top-level
+// .gitignore when the store directory is not covered by it.
+func gitIgnoreWarning(dir string) (bool, string) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return false, ""
+	}
+	top := ""
+	for p := abs; ; p = filepath.Dir(p) {
+		if _, err := os.Stat(filepath.Join(p, ".git")); err == nil {
+			top = p
+			break
+		}
+		if parent := filepath.Dir(p); parent == p {
+			return false, ""
+		}
+	}
+	rel, err := filepath.Rel(top, abs)
+	if err != nil || rel == "." {
+		return false, ""
+	}
+	entry := filepath.ToSlash(rel) + "/"
+	b, err := os.ReadFile(filepath.Join(top, ".gitignore"))
+	if err != nil {
+		return true, entry
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == entry || line == "/"+entry {
+			return false, ""
+		}
+	}
+	return true, entry
+}
