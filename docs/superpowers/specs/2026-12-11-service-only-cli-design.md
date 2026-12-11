@@ -30,8 +30,9 @@ There is no way to point the CLI at another target.
   telling the human to configure it in `infish ui` — not a hint about projects or
   environments.
 - Target comes only from the config: project, environment, `path` default `/`.
-- Values are masked per the existing rule (`> 8 runes`: first 4 + `***` + last 4;
-  else `***`), for listing, single key and export.
+- Values are masked per the existing rule: a prefix and suffix stay visible and
+  the middle becomes one asterisk per hidden rune, so the masked text keeps the
+  value's length. Applies to listing, single key and export.
 - Unknown key: exit 1, `secret not found`.
 - `--no-values`: listing without values; rejected with a key or `--export`.
 - Audit line: `{"cmd":"read","service":"...","status":200,"ms":12}` — no project,

@@ -30,7 +30,7 @@ services list is a table, and each row opens one page with the target selectors,
 the secrets table and a mask checkbox per key. The CLI reads only that target.
 
 Keys marked **masked** in the same UI show a prefix/suffix mask in every CLI
-output (`sk-a***wxyz`, or `***` for short values); `export` writes that masked
+output (`sk-a****wxyz`, same length as the value); `export` writes that masked
 form. The real value is visible only in `infish ui`.
 
 ## Read-only by construction

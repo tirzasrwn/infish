@@ -30,7 +30,7 @@ change happens in the Infisical web UI.
    the human's full privileges. Read only what the task needs; a Viewer role on
    the human's Infisical account is what actually limits damage.
 6. **Respect masked keys.** A service can mark keys as masked; `infish` then
-   returns `sk-a***wxyz` instead of the value. Never try to reconstruct it, never
+   returns `sk-a****wxyz` instead of the value. Never try to reconstruct it, never
    run `infish ui` to read the real value behind the human's back, and never ask
    the human to unmask a key you were not asked to use.
 
@@ -97,7 +97,7 @@ refresh it in `infish ui`.
 | exit 1, `HTTP 403` | account lacks read access to that project/environment; ask the human, do not try another session |
 | exit 1, `cannot determine organization id` | copied a cURL from a page outside a project; open a project page and recopy |
 | exit 1, `secret not found` | the key does not exist in the bound folder; ask the human whether it lives elsewhere |
-| value printed as `sk-a***wxyz` | key is masked for CLI access; that is intentional, do not bypass it |
+| value printed as `sk-a****wxyz` | key is masked for CLI access; that is intentional, do not bypass it |
 | exit 2, `has no target` | the service is not bound yet; ask the human to configure it in `infish ui` |
 | `invalid JSON response` | instance returned an HTML error page (proxy/SSO login); ask the human for a fresh cURL |
 | x509/TLS error with `-k` in the cURL | TLS-skipping cURLs are refused by design; use the instance's real hostname/CA |

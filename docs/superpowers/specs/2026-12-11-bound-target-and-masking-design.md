@@ -42,9 +42,11 @@ Without a config, the current required-argument behaviour is unchanged.
 
 Masking applies to `secrets`, `get` and `export`; `--no-values` is unaffected.
 
-- Value longer than 8 characters: keep the first 4 and last 4, replace the
-  middle with exactly `***` (length is not revealed): `sk-a***wxyz`.
-- Value of 8 characters or fewer: `***`.
+- Masking keeps a short prefix and suffix and replaces the middle with one
+  asterisk per hidden character, so the masked text has the same length as the
+  value: `sk-a****wxyz`.
+- Up to 4 characters: all asterisks. 5-8 characters: first and last character
+  visible.
 - Masked keys are matched exactly, per service.
 - Nothing else changes: masked values are not sent anywhere, not written to
   disk, and the audit line still has no values.

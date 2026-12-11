@@ -98,7 +98,7 @@ func TestListsBoundTarget(t *testing.T) {
 	if len(got) != 3 || got[0].Key != "DB_HOST" || got[1].Key != "DB_PASSWORD" || got[2].Key != "ZED" {
 		t.Fatalf("items = %+v", got)
 	}
-	if got[1].Value != "s3cr***word" {
+	if got[1].Value != "s3cr*******word" {
 		t.Fatalf("masked value = %q", got[1].Value)
 	}
 	if got[0].Value != "db.internal" {
@@ -129,7 +129,7 @@ func TestSingleMaskedKey(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code=%d", code)
 	}
-	if out != "s3cr***word\n" {
+	if out != "s3cr*******word\n" {
 		t.Fatalf("out = %q", out)
 	}
 }
@@ -161,7 +161,7 @@ func TestTableAndNoValues(t *testing.T) {
 	if len(lines) != 4 || !strings.HasPrefix(lines[0], "KEY") {
 		t.Fatalf("table = %q", lines)
 	}
-	if !strings.Contains(out, "s3cr***word") {
+	if !strings.Contains(out, "s3cr*******word") {
 		t.Fatalf("masked value missing: %q", out)
 	}
 
@@ -183,7 +183,7 @@ func TestExportMasked(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code=%d stderr=%s", code, errOut)
 	}
-	for _, want := range []string{"DB_HOST=db.internal\n", `DB_PASSWORD="s3cr***word"` + "\n", "ZED=last\n"} {
+	for _, want := range []string{"DB_HOST=db.internal\n", `DB_PASSWORD="s3cr*******word"` + "\n", "ZED=last\n"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("export missing %q: %q", want, out)
 		}
@@ -245,16 +245,21 @@ func TestCorruptConfigIsUsageError(t *testing.T) {
 
 func TestMaskValue(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"", "***"},
-		{"1234567", "***"},
-		{"12345678", "***"},
-		{"123456789", "1234***6789"},
+		{"", ""},
+		{"abc", "***"},
+		{"1234567", "1*****7"},
+		{"12345678", "1******8"},
+		{"123456789", "1234*6789"},
 		{"héllo-wörld", "héll***örld"},
-		{"秘密の値です秘密の値", "秘密の値***秘密の値"},
+		{"秘密の値です秘密の値", "秘密の値**秘密の値"},
 	}
 	for _, c := range cases {
-		if got := maskValue(c.in); got != c.want {
+		got := maskValue(c.in)
+		if got != c.want {
 			t.Fatalf("maskValue(%q) = %q, want %q", c.in, got, c.want)
+		}
+		if len([]rune(got)) != len([]rune(c.in)) {
+			t.Fatalf("maskValue(%q) length %d, want %d", c.in, len([]rune(got)), len([]rune(c.in)))
 		}
 	}
 }

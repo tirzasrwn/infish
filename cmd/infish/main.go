@@ -53,7 +53,9 @@ FLAGS
 OUTPUT
   JSON by default for a list, so an agent can parse it. A single KEY prints the
   value plus a newline. Values of keys the human marked as masked are rendered
-  as prefix***suffix (or *** for short values), including in --export.
+  as prefix****suffix with the middle replaced one-for-one by asterisks, so the
+  masked text keeps the value's length. Short values keep a smaller prefix and
+  suffix. Export writes the same masked form.
   With INFISH_AUDIT=1, one JSON audit line per read also goes to stderr:
   service, status, ms — never a project, environment, path, token or value.
   Off by default, so a read prints just its value.
@@ -280,14 +282,22 @@ func maskValues(items []infisical.Secret, cfg store.Config, noValues bool) {
 	}
 }
 
-// maskValue keeps the first and last four characters of a long value and hides
-// the rest without revealing its length. Short values are fully hidden.
+// maskValue keeps a short prefix and suffix and replaces the middle with the
+// same number of asterisks as the hidden characters, so the masked text has the
+// same length as the value without showing the middle.
 func maskValue(v string) string {
 	r := []rune(v)
-	if len(r) <= 8 {
-		return "***"
+	n := len(r)
+	switch {
+	case n == 0:
+		return ""
+	case n <= 4:
+		return strings.Repeat("*", n)
+	case n <= 8:
+		return string(r[:1]) + strings.Repeat("*", n-2) + string(r[n-1:])
+	default:
+		return string(r[:4]) + strings.Repeat("*", n-8) + string(r[n-4:])
 	}
-	return string(r[:4]) + "***" + string(r[len(r)-4:])
 }
 
 func printDotenv(stderr, stdout io.Writer, items []infisical.Secret) int {
