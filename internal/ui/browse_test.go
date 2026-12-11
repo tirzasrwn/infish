@@ -20,6 +20,7 @@ type fakeBrowser struct {
 	secrets  []infisical.Secret
 
 	gotProject, gotEnv, gotPath string
+	gotValues                   bool
 	calls                       []string
 }
 
@@ -40,9 +41,10 @@ func (f *fakeBrowser) Folders(_ context.Context, project, env, path string) ([]i
 	return f.folders, nil
 }
 
-func (f *fakeBrowser) Secrets(_ context.Context, project, env, path string, _ infisical.SecretOptions) ([]infisical.Secret, error) {
+func (f *fakeBrowser) Secrets(_ context.Context, project, env, path string, opts infisical.SecretOptions) ([]infisical.Secret, error) {
 	f.calls = append(f.calls, "secrets:"+project+":"+env+":"+path)
 	f.gotProject, f.gotEnv, f.gotPath = project, env, path
+	f.gotValues = opts.Values
 	return f.secrets, nil
 }
 

@@ -3,6 +3,7 @@ package ui
 import (
 	_ "embed"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -70,6 +71,18 @@ func (s *server) configureGet(w http.ResponseWriter, r *http.Request) {
 	for _, k := range cfg.MaskedKeys {
 		p.Masked[k] = true
 	}
+	// The bound target fills whatever the query did not name explicitly.
+	if cfg.Bound() {
+		if p.Project == "" {
+			p.Project = cfg.Project
+		}
+		if p.Env == "" {
+			p.Env = cfg.Environment
+		}
+		if p.Path == "" {
+			p.Path = cfg.PathOrRoot()
+		}
+	}
 
 	ctx := r.Context()
 	b, err := s.openService(p.Service)
@@ -130,6 +143,9 @@ func (s *server) configurePost(w http.ResponseWriter, r *http.Request) {
 			}
 			return http.StatusSeeOther, nil
 		}
+		if _, err := s.st.Read(name); err != nil {
+			return http.StatusBadRequest, fmt.Errorf("no stored curl for %q: %w", name, err)
+		}
 		cfg := store.Config{
 			Project:     strings.TrimSpace(r.PostFormValue("project")),
 			Environment: strings.TrimSpace(r.PostFormValue("environment")),
@@ -138,6 +154,9 @@ func (s *server) configurePost(w http.ResponseWriter, r *http.Request) {
 		}
 		if cfg.Project == "" || cfg.Environment == "" {
 			return http.StatusBadRequest, errors.New("project and environment are required")
+		}
+		if cfg.Path != "" && !strings.HasPrefix(cfg.Path, "/") {
+			cfg.Path = "/" + cfg.Path
 		}
 		if err := s.st.WriteConfig(name, cfg); err != nil {
 			if errors.Is(err, store.ErrName) {

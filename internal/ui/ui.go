@@ -268,7 +268,9 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 		}
 		cfg, err := s.st.ReadConfig(name)
 		if err != nil {
-			continue
+			// A corrupt config must not hide a service that still has a cURL;
+			// list it as unbound so it stays configurable and deletable.
+			cfg = store.Config{}
 		}
 		p.Rows = append(p.Rows, row{
 			Name:    name,
@@ -343,18 +345,31 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	status, err := func() (int, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		// Delete the config first: it is a no-op when absent, so a failure here
+		// leaves the service intact. An orphan config (no .curl) is still
+		// removable through this path.
+		_, statErr := os.Stat(s.st.ConfigPath(name))
+		hadConfig := statErr == nil
+		if err := s.st.DeleteConfig(name); err != nil {
+			switch {
+			case errors.Is(err, store.ErrName):
+				return http.StatusBadRequest, err
+			default:
+				return http.StatusInternalServerError, err
+			}
+		}
 		if err := s.st.Delete(name); err != nil {
 			switch {
 			case errors.Is(err, store.ErrName):
 				return http.StatusBadRequest, err
 			case errors.Is(err, os.ErrNotExist):
+				if hadConfig {
+					return http.StatusSeeOther, nil
+				}
 				return http.StatusNotFound, err
 			default:
 				return http.StatusInternalServerError, err
 			}
-		}
-		if err := s.st.DeleteConfig(name); err != nil {
-			return http.StatusInternalServerError, fmt.Errorf("deleted %q but could not remove its config: %w", name, err)
 		}
 		return http.StatusSeeOther, nil
 	}()
