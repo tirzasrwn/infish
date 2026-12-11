@@ -314,3 +314,64 @@ func TestLegacyUrlsRedirect(t *testing.T) {
 		}
 	}
 }
+
+func TestChangingProjectResetsEnvAndFolder(t *testing.T) {
+	fb, srv, dir := newServiceServer(t)
+	st := store.New(dir)
+	if err := st.WriteConfig("api", store.Config{Project: "p1", Environment: "prod", Path: "/apis"}); err != nil {
+		t.Fatal(err)
+	}
+	fb.projects = append(fb.projects, infisical.Project{ID: "p2", Name: "Other", Slug: "other"})
+
+	code, body := getAuthed(t, srv, "/service?name=api&project=p2")
+	if code != 200 {
+		t.Fatalf("status = %d", code)
+	}
+	if fb.gotEnv != "" || fb.gotPath != "" {
+		t.Fatalf("stale target used: env=%q path=%q", fb.gotEnv, fb.gotPath)
+	}
+	for _, call := range fb.calls {
+		if strings.HasPrefix(call, "folders:") || strings.HasPrefix(call, "secrets:") {
+			t.Fatalf("folder/secrets fetched after switching project: %v", fb.calls)
+		}
+	}
+	if strings.Contains(body, `<option value="prod" selected`) {
+		t.Fatal("environment stayed selected after switching project")
+	}
+	if strings.Contains(body, `id="path"`) {
+		t.Fatal("folder selector rendered without an environment")
+	}
+}
+
+func TestChangingEnvironmentResetsFolder(t *testing.T) {
+	fb, srv, dir := newServiceServer(t)
+	st := store.New(dir)
+	if err := st.WriteConfig("api", store.Config{Project: "p1", Environment: "prod", Path: "/apis"}); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := getAuthed(t, srv, "/service?name=api&project=p1&env=dev")
+	if code != 200 {
+		t.Fatalf("status = %d", code)
+	}
+	if fb.gotEnv != "dev" || fb.gotPath != "/" {
+		t.Fatalf("target = env %q path %q, want dev /", fb.gotEnv, fb.gotPath)
+	}
+	if !strings.Contains(body, `<option value="/" selected>`) {
+		t.Fatalf("folder did not reset to root: %s", body)
+	}
+}
+
+func TestSelectorsAutoSubmit(t *testing.T) {
+	_, srv, dir := newServiceServer(t)
+	st := store.New(dir)
+	if err := st.WriteConfig("api", store.Config{Project: "p1", Environment: "prod", Path: "/apis"}); err != nil {
+		t.Fatal(err)
+	}
+	_, body := getAuthed(t, srv, "/service?name=api")
+	for _, id := range []string{"project", "env", "path"} {
+		if !strings.Contains(body, `id="`+id+`" name="`+id+`" onchange="this.form.submit()"`) {
+			t.Fatalf("%s select does not auto-submit", id)
+		}
+	}
+}

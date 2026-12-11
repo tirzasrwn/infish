@@ -94,16 +94,17 @@ func (s *server) serviceGet(w http.ResponseWriter, r *http.Request) {
 		p.Masked[k] = true
 	}
 	p.MaskedCount = len(cfg.MaskedKeys)
-	if cfg.Bound() {
-		if p.Project == "" {
-			p.Project = cfg.Project
-		}
-		if p.Env == "" {
-			p.Env = cfg.Environment
-		}
-		if p.Path == "" {
-			p.Path = cfg.PathOrRoot()
-		}
+	// The bound target fills the initial view. Picking a different project
+	// clears the environment and folder; picking an environment clears the
+	// folder, so a stale selection can never be saved silently.
+	if p.Project == "" {
+		p.Project = cfg.Project
+	}
+	if p.Env == "" && p.Project == cfg.Project {
+		p.Env = cfg.Environment
+	}
+	if p.Path == "" && p.Project == cfg.Project && p.Env == cfg.Environment {
+		p.Path = cfg.PathOrRoot()
 	}
 
 	ctx := r.Context()
