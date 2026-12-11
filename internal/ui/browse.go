@@ -74,14 +74,16 @@ func (s *server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 		p.Masked[k] = true
 	}
 	// The bound target fills whatever the query did not name explicitly.
+	// Trimmed values are the ones the page actually uses, so whitespace-only
+	// params must not suppress the default.
 	if cfg.Bound() {
-		if q.Get("project") == "" {
+		if p.Project == "" {
 			p.Project = cfg.Project
 		}
-		if q.Get("env") == "" {
+		if p.Env == "" {
 			p.Env = cfg.Environment
 		}
-		if q.Get("path") == "" {
+		if p.Path == "" {
 			p.Path = cfg.PathOrRoot()
 		}
 	}

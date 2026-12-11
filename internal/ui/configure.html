@@ -109,7 +109,7 @@
   {{end}}
 
   {{if and .Project .Env}}
-  <p class="path">{{.Project}} / {{.Env}} / {{.Path}} · <a href="{{href .Service .Project .Env .Parent}}">..</a></p>
+  <p class="path">{{.Project}} / {{.Env}} / {{.Path}}{{if ne .Path "/"}} · <a href="{{href .Service .Project .Env .Parent}}">..</a>{{end}}</p>
 
   <div class="bar">
     <form method="get" action="/configure">
@@ -120,6 +120,9 @@
         <label for="path">folder</label>
         <select id="path" name="path">
           <option value="/"{{if eq "/" .Path}} selected{{end}}>/</option>
+          {{if ne .Path "/"}}
+          <option value="{{.Path}}" selected>{{.Path}}</option>
+          {{end}}
           {{range .Folders}}
           <option value="{{.Path}}"{{if eq .Path $.Path}} selected{{end}}>{{.Name}}/</option>
           {{end}}
@@ -129,12 +132,12 @@
     </form>
   </div>
 
-  {{if .Secrets}}
   <form method="post" action="/configure">
     <input type="hidden" name="service" value="{{.Service}}">
     <input type="hidden" name="project" value="{{.Project}}">
     <input type="hidden" name="environment" value="{{.Env}}">
     <input type="hidden" name="path" value="{{.Path}}">
+    {{if .Secrets}}
     <table>
       <thead>
         <tr><th>key</th><th class="mask">mask in CLI</th></tr>
@@ -148,6 +151,9 @@
         {{end}}
       </tbody>
     </table>
+    {{else}}
+    <p class="empty">No secrets at this path.</p>
+    {{end}}
     <div class="actions">
       <button class="primary" type="submit">save target</button>
     </div>
@@ -159,9 +165,6 @@
       <button class="danger" type="submit">clear</button>
     </div>
   </form>
-  {{else}}
-  <p class="empty">No secrets at this path.</p>
-  {{end}}
   {{end}}
 
   {{end}}
