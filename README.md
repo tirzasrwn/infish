@@ -57,3 +57,7 @@ Design: `docs/superpowers/specs/2026-12-11-infisical-readonly-cli-design.md`.
 make build   # bin/infish
 make test
 ```
+
+## License
+
+GNU General Public License v2.0. See [LICENSE](LICENSE).
