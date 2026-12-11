@@ -37,9 +37,9 @@ change happens in the Infisical web UI.
 ## Get a session
 
 The human runs `infish ui`, pastes a cURL copied from DevTools → Network (any
-`/api/...` request) under a service name, then binds that service to one
-project/environment/folder on the configure page. Agents only receive the
-service name; the cURL never reaches them.
+`/api/...` request) under a service name, then on that service's single page
+picks project, environment and folder and ticks the keys to mask. Agents only
+receive the service name; the cURL never reaches them.
 
 A Chrome "Copy as cURL" carries both `Authorization: Bearer ...` and the
 `refreshToken` cookie; `infish` ignores the `Accept-Encoding` header and
@@ -76,11 +76,10 @@ folder names to "check something else" — ask the human to bind a service for i
 `curls/infish/<service>.curl` are live credentials and are gitignored. Next to
 each cURL sits `<service>.json` with the bound target and masked key list. Only
 the human creates or refreshes them, with `infish ui` (loopback-only, per-run
-token in the printed URL); saving a cURL opens the configure page, where
-project/environment/path come from fetched dropdowns and keys can be checked as
-masked. The same page has a read-only **browse** view: pick service →
-project → environment → folder and see the keys (and values, by default) through
-the stored cURL, using the same allowlist. Do not start `infish ui` unasked, do
+token in the printed URL). The services list is a table; opening a row gives one
+page with the target selectors, the secrets table, a mask checkbox per key and a
+single save button. That page reads through the stored cURL with the same
+allowlist and never shows the cURL itself. Do not start `infish ui` unasked, do
 not hand-edit a stored curl, and do not ask for the file contents — ask for the
 service name instead.
 

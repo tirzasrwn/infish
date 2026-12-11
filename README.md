@@ -14,7 +14,7 @@ infish my-api              # all secrets of the bound target
 infish my-api DATABASE_URL # one value
 infish my-api --export     # dotenv
 infish my-api --table
-infish ui                         # human: cURLs, targets, masking, browse
+infish ui                         # human: services table, target + masking page
 ```
 
 Output is JSON by default; add `--table` for humans. `infish --help` prints the
@@ -24,8 +24,9 @@ The CLI only knows a **service name**. Which project, environment and folder it
 reads is bound by the human in `infish ui`; there is no argument to point it
 elsewhere, and the audit line shows only the service name.
 
-A stored service is **bound** to a project/environment/path in `infish ui`
-(dropdowns fetched through its cURL). The CLI reads only that target.
+A stored service is **bound** to a project/environment/path in `infish ui`: the
+services list is a table, and each row opens one page with the target selectors,
+the secrets table and a mask checkbox per key. The CLI reads only that target.
 
 Keys marked **masked** in the same UI show a prefix/suffix mask in every CLI
 output (`sk-a***wxyz`, or `***` for short values); `export` writes that masked
@@ -37,9 +38,9 @@ form. The real value is visible only in `infish ui`.
 - Redirects not followed.
 - Token, cookies and `refreshToken` never printed and never written to the audit
   line on stderr.
-- `infish ui` browses projects, environments, folders and secrets through a
-  stored cURL using the same client and allowlist; it never renders the cURL and
-  can only read.
+- `infish ui` reads projects, environments, folders and secrets through a stored
+  cURL using the same client and allowlist; it never renders the cURL and can
+  only read.
 - This is accident prevention, not a security boundary. The copied session has
   your account's privileges. Use an Infisical account with a Viewer role if the
   boundary matters.

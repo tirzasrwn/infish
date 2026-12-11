@@ -80,7 +80,12 @@ func formPost(t *testing.T, srv *httptest.Server, path string, form url.Values, 
 
 func getWithCookie(t *testing.T, srv *httptest.Server, cookie *http.Cookie) (string, int) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, srv.URL+"/", nil)
+	return getPathWithCookie(t, srv, "/", cookie)
+}
+
+func getPathWithCookie(t *testing.T, srv *httptest.Server, path string, cookie *http.Cookie) (string, int) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,12 +128,12 @@ func TestUnauthenticatedRejected(t *testing.T) {
 	}
 
 	cookie := authCookie(t, srv)
-	body, status = getWithCookie(t, srv, cookie)
+	body, status = getPathWithCookie(t, srv, "/edit?name=svc", cookie)
 	if status != http.StatusOK {
 		t.Fatalf("cookie GET status = %d, want 200", status)
 	}
 	if !strings.Contains(body, "SECRET") {
-		t.Fatal("authenticated response did not include stored curl content")
+		t.Fatal("authenticated edit page did not include stored curl content")
 	}
 }
 
@@ -156,8 +161,12 @@ func TestAddEditDeleteRoundTrip(t *testing.T) {
 	}
 
 	body, status := getWithCookie(t, srv, cookie)
-	if status != http.StatusOK || !strings.Contains(body, "api") || !strings.Contains(body, "/two") {
+	if status != http.StatusOK || !strings.Contains(body, "api") {
 		t.Fatalf("list missing api: status %d", status)
+	}
+	edit, status := getPathWithCookie(t, srv, "/edit?name=api", cookie)
+	if status != http.StatusOK || !strings.Contains(edit, "/two") {
+		t.Fatalf("edit page missing updated curl: status %d", status)
 	}
 
 	resp = formPost(t, srv, "/delete", url.Values{"name": {"api"}}, cookie)
@@ -238,7 +247,7 @@ func TestXSSRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body, status := getWithCookie(t, srv, cookie)
+	body, status := getPathWithCookie(t, srv, "/edit?name=evil", cookie)
 	if status != http.StatusOK {
 		t.Fatalf("status = %d", status)
 	}
@@ -284,7 +293,7 @@ func TestTextareaNewlinePreserved(t *testing.T) {
 	if err := store.New(dir).Write("lead", "\ncurl leading"); err != nil {
 		t.Fatal(err)
 	}
-	body, status := getWithCookie(t, srv, cookie)
+	body, status := getPathWithCookie(t, srv, "/edit?name=lead", cookie)
 	if status != http.StatusOK {
 		t.Fatalf("status = %d", status)
 	}

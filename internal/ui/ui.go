@@ -1,4 +1,4 @@
-// Package ui serves a loopback-only editor for the stored cURLs.
+// Package ui serves a loopback-only editor for stored cURLs and their targets.
 package ui
 
 import (
@@ -11,7 +11,6 @@ import (
 	"html/template"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,8 +22,11 @@ import (
 	"infish/internal/store"
 )
 
-//go:embed ui.html
-var uiHTML string
+//go:embed index.html
+var indexHTML string
+
+//go:embed edit.html
+var editHTML string
 
 const cookieName = "infish_ui"
 
@@ -136,22 +138,23 @@ func newHandler(dir, token string, open func(curl string) (browser, error)) http
 	s := &server{
 		st:    store.New(dir),
 		token: token,
-		tpl:   template.Must(template.New("ui").Parse(uiHTML)),
 		open:  open,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleList)
-	mux.HandleFunc("/browse", s.handleBrowse)
-	mux.HandleFunc("/configure", s.handleConfigure)
+	mux.HandleFunc("/service", s.handleService)
+	mux.HandleFunc("/edit", s.handleEdit)
 	mux.HandleFunc("/save", s.handleSave)
 	mux.HandleFunc("/delete", s.handleDelete)
+	// Old URLs from the split browse/configure pages.
+	mux.HandleFunc("/browse", s.redirectLegacy)
+	mux.HandleFunc("/configure", s.redirectLegacy)
 	return s.requireToken(mux)
 }
 
 type server struct {
 	st    *store.Store
 	token string
-	tpl   *template.Template
 	open  func(curl string) (browser, error)
 	// mu serialises the existence check and write in save and delete.
 	mu sync.Mutex
@@ -163,8 +166,6 @@ func (s *server) requireToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			if !sameOrigin(r) {
-				// The origin host and the Host header are not secrets; showing
-				// them makes a proxy/port-forward mismatch diagnosable.
 				http.Error(w, fmt.Sprintf("forbidden: Origin %q does not match Host %q; open the printed URL unchanged or set a proxy that preserves Host", r.Header.Get("Origin"), r.Host), http.StatusForbidden)
 				return
 			}
@@ -193,9 +194,6 @@ func (s *server) requireToken(next http.Handler) http.Handler {
 }
 
 func sameOrigin(r *http.Request) bool {
-	// Browsers set this header themselves and a cross-site page cannot forge
-	// it. It also stays right behind a loopback proxy or port forward whose
-	// Host header differs from the page origin.
 	if r.Header.Get("Sec-Fetch-Site") == "same-origin" {
 		return true
 	}
@@ -206,8 +204,6 @@ func sameOrigin(r *http.Request) bool {
 	if originHost(origin) == r.Host {
 		return true
 	}
-	// A reverse proxy may rewrite Host while forwarding the public one. A
-	// cross-site page cannot set X-Forwarded-Host, so this is not a bypass.
 	if fwd := r.Header.Get("X-Forwarded-Host"); fwd != "" && originHost(origin) == fwd {
 		return true
 	}
@@ -224,22 +220,28 @@ func originHost(origin string) string {
 	return origin
 }
 
-type row struct {
-	Name    string
-	Curl    string
-	Updated string
-	Bound   bool
-	Project string
-	Env     string
-	Path    string
-	Masked  int
+func renderPage(w http.ResponseWriter, tpl *template.Template, v any) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	_ = tpl.Execute(w, v)
 }
 
-type page struct {
-	StorePath string
-	Rows      []row
-	GitWarn   bool
-	GitEntry  string
+type row struct {
+	Name    string
+	Bound   bool
+	Target  string
+	Masked  int
+	Updated string
+}
+
+type indexPage struct {
+	Rows     []row
+	GitWarn  bool
+	GitEntry string
 }
 
 func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
@@ -256,34 +258,24 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	p := page{}
-	if abs, err := filepath.Abs(s.st.Dir); err == nil {
-		p.StorePath = abs
-	}
+	p := indexPage{}
 	p.GitWarn, p.GitEntry = gitIgnoreWarning(s.st.Dir)
 	for _, name := range names {
-		text, err := s.st.Read(name)
-		if err != nil {
-			continue
-		}
 		cfg, err := s.st.ReadConfig(name)
 		if err != nil {
-			// A corrupt config must not hide a service that still has a cURL;
-			// list it as unbound so it stays configurable and deletable.
+			// A corrupt config must not hide a service that still has a cURL.
 			cfg = store.Config{}
 		}
-		p.Rows = append(p.Rows, row{
+		row := row{
 			Name:    name,
-			Curl:    text,
-			Updated: modTime(s.st.Path(name)),
 			Bound:   cfg.Bound(),
-			Project: cfg.Project,
-			Env:     cfg.Environment,
-			Path:    cfg.PathOrRoot(),
+			Target:  cfg.Project + " / " + cfg.Environment + " / " + cfg.PathOrRoot(),
 			Masked:  len(cfg.MaskedKeys),
-		})
+			Updated: modTime(s.st.Path(name)),
+		}
+		p.Rows = append(p.Rows, row)
 	}
-	s.render(w, p)
+	renderPage(w, template.Must(template.New("index").Parse(indexHTML)), p)
 }
 
 func modTime(path string) string {
@@ -291,6 +283,28 @@ func modTime(path string) string {
 		return fi.ModTime().Format("2006-01-02 15:04")
 	}
 	return ""
+}
+
+type editPage struct {
+	Name string
+	Curl string
+}
+
+func (s *server) handleEdit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	p := editPage{Name: strings.TrimSpace(r.URL.Query().Get("name"))}
+	if p.Name != "" {
+		text, err := s.st.Read(p.Name)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		p.Curl = text
+	}
+	renderPage(w, template.Must(template.New("edit").Parse(editHTML)), p)
 }
 
 func (s *server) handleSave(w http.ResponseWriter, r *http.Request) {
@@ -316,15 +330,31 @@ func (s *server) handleSave(w http.ResponseWriter, r *http.Request) {
 				return http.StatusInternalServerError, err
 			}
 		}
+		cfg := store.Config{}
+		haveCfg := false
+		if original != "" {
+			c, err := s.st.ReadConfig(original)
+			if err == nil && c.Bound() || len(c.MaskedKeys) > 0 {
+				cfg, haveCfg = c, true
+			}
+		}
 		if err := s.st.Write(name, text); err != nil {
 			if errors.Is(err, store.ErrName) || strings.TrimSpace(text) == "" {
 				return http.StatusBadRequest, err
 			}
 			return http.StatusInternalServerError, err
 		}
+		if haveCfg {
+			if err := s.st.WriteConfig(name, cfg); err != nil {
+				return http.StatusInternalServerError, err
+			}
+		}
 		if name != original && original != "" {
 			if err := s.st.Delete(original); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return http.StatusInternalServerError, fmt.Errorf("wrote %q but could not remove old %q: %w", name, original, err)
+			}
+			if err := s.st.DeleteConfig(original); err != nil {
+				return http.StatusInternalServerError, fmt.Errorf("wrote %q but could not move its target: %w", name, err)
 			}
 		}
 		return http.StatusSeeOther, nil
@@ -333,7 +363,7 @@ func (s *server) handleSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	http.Redirect(w, r, "/configure?service="+url.QueryEscape(name), http.StatusSeeOther)
+	http.Redirect(w, r, "/service?name="+name, http.StatusSeeOther)
 }
 
 func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
@@ -346,26 +376,18 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		// Delete the config first: it is a no-op when absent, so a failure here
-		// leaves the service intact. An orphan config (no .curl) is still
-		// removable through this path.
-		_, statErr := os.Stat(s.st.ConfigPath(name))
-		hadConfig := statErr == nil
+		// leaves the service intact. An orphan config is still removable.
 		if err := s.st.DeleteConfig(name); err != nil {
-			switch {
-			case errors.Is(err, store.ErrName):
+			if errors.Is(err, store.ErrName) {
 				return http.StatusBadRequest, err
-			default:
-				return http.StatusInternalServerError, err
 			}
+			return http.StatusInternalServerError, err
 		}
 		if err := s.st.Delete(name); err != nil {
 			switch {
 			case errors.Is(err, store.ErrName):
 				return http.StatusBadRequest, err
 			case errors.Is(err, os.ErrNotExist):
-				if hadConfig {
-					return http.StatusSeeOther, nil
-				}
 				return http.StatusNotFound, err
 			default:
 				return http.StatusInternalServerError, err
@@ -380,14 +402,20 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (s *server) render(w http.ResponseWriter, p page) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	_ = s.tpl.Execute(w, p)
+// redirectLegacy sends the old split pages to the unified service page.
+func (s *server) redirectLegacy(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	name := q.Get("name")
+	if name == "" {
+		name = q.Get("service")
+	}
+	if name == "" {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	q.Del("service")
+	q.Set("name", name)
+	http.Redirect(w, r, "/service?"+q.Encode(), http.StatusSeeOther)
 }
 
 // gitIgnoreWarning reports the repo-relative entry expected in the top-level

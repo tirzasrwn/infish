@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>infish — services</title>
+<style>
+  :root {
+    --bg: #f7f6f3; --panel: #fff; --ink: #25252a; --muted: #6b6b76;
+    --line: #dddcd6; --accent: #3a5ccc; --danger: #b3261e; --soft: #f0efe9;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 78rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+  h1 { font-size: 1.35rem; margin: 0 0 .2rem; }
+  .crumbs, .hint { font-family: ui-monospace, monospace; font-size: .78rem;
+    color: var(--muted); margin: 0 0 .4rem; }
+  a { color: var(--accent); }
+  .warn { border: 1px solid #e6c200; background: #fff8d6; color: #5a4a00;
+    padding: .6rem .75rem; border-radius: 6px; font-size: .85rem; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+    margin: 1.25rem 0; }
+  th, td { text-align: left; padding: .55rem .65rem;
+    border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { background: var(--soft); font-size: .72rem; text-transform: uppercase;
+    letter-spacing: .07em; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  tr:hover td { background: #fbfaf7; }
+  td.name { font-family: ui-monospace, monospace; font-weight: 600; }
+  td.target, .mono { font-family: ui-monospace, monospace; font-size: .78rem;
+    color: var(--muted); word-break: break-all; }
+  .badge { display: inline-block; font-size: .68rem; font-family: ui-monospace, monospace;
+    border: 1px solid var(--line); border-radius: 999px; padding: .05rem .45rem;
+    color: var(--muted); background: var(--soft); }
+  .badge.on { color: var(--accent); border-color: #c6d2f5; background: #eef2fd; }
+  td.actions { white-space: nowrap; text-align: right; }
+  td.actions form { display: inline; }
+  button, .btn { font: inherit; font-size: .78rem; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--panel); cursor: pointer;
+    padding: .25rem .55rem; text-decoration: none; color: var(--ink); }
+  button:hover, .btn:hover { border-color: var(--accent); }
+  button.danger { color: var(--danger); }
+  button.primary, .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .empty { color: var(--muted); font-size: .9rem; padding: 1.5rem 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Services</h1>
+  <p class="hint">Each service is one copied cURL plus the target a human bound:
+    project / environment / folder. The CLI only ever knows the service name.</p>
+
+  {{if .GitWarn}}
+  <p class="warn">This repo does not ignore <code>{{.GitEntry}}</code>. Add it to the top-level .gitignore.</p>
+  {{end}}
+
+  {{if .Rows}}
+  <table>
+    <thead>
+      <tr><th>service</th><th>target</th><th>masked</th><th>updated</th><th></th></tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}
+      <tr>
+        <td class="name"><a href="/service?name={{.Name}}">{{.Name}}</a></td>
+        <td class="target">{{if .Bound}}{{.Target}}{{else}}<span class="badge">unbound</span>{{end}}</td>
+        <td>{{if .Masked}}<span class="badge on">{{.Masked}} masked</span>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="target">{{.Updated}}</td>
+        <td class="actions">
+          <a class="btn" href="/service?name={{.Name}}">open</a>
+          <a class="btn" href="/edit?name={{.Name}}">edit cURL</a>
+          <form method="post" action="/delete">
+            <input type="hidden" name="name" value="{{.Name}}">
+            <button class="danger" type="submit">delete</button>
+          </form>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="empty">No services yet.</p>
+  {{end}}
+
+  <a class="btn primary" href="/edit">add service</a>
+</main>
+</body>
+</html>

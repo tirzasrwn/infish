@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>infish — {{.Service}}</title>
+<style>
+  :root {
+    --bg: #f7f6f3; --panel: #fff; --ink: #25252a; --muted: #6b6b76;
+    --line: #dddcd6; --accent: #3a5ccc; --danger: #b3261e; --soft: #f0efe9;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 78rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+  h1 { font-size: 1.35rem; margin: 0; font-family: ui-monospace, monospace; }
+  h2 { font-size: .95rem; margin: 1.75rem 0 .6rem; }
+  .top { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap;
+    margin-bottom: 1rem; }
+  .top .meta { color: var(--muted); font-size: .82rem; }
+  a { color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: .45rem .6rem;
+    border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--soft); font-size: .72rem; text-transform: uppercase;
+    letter-spacing: .07em; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  tr:hover td { background: #fbfaf7; }
+  td.mono, .mono { font-family: ui-monospace, monospace; font-size: .82rem; }
+  td.value { font-family: ui-monospace, monospace; font-size: .78rem;
+    word-break: break-all; max-width: 42rem; }
+  .muted { color: var(--muted); }
+  .err { border: 1px solid #e0a6a2; background: #fdecea; color: var(--danger);
+    padding: .6rem .75rem; border-radius: 6px; font-size: .85rem;
+    font-family: ui-monospace, monospace; white-space: pre-wrap; margin: 0 0 1rem; }
+  .controls { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap;
+    margin: 0 0 1rem; }
+  .controls form { display: flex; gap: .4rem; align-items: end; }
+  label { display: block; font-size: .72rem; color: var(--muted); margin: 0 0 .15rem;
+    text-transform: uppercase; letter-spacing: .06em; }
+  select, input[type=text] { border: 1px solid var(--line); border-radius: 6px;
+    background: var(--panel); color: var(--ink); font-family: ui-monospace, monospace;
+    font-size: .82rem; padding: .35rem .45rem; }
+  input[type=text] { width: 16rem; }
+  button { font: inherit; font-size: .8rem; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--panel); cursor: pointer;
+    padding: .32rem .65rem; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--danger); }
+  .crumbs { font-family: ui-monospace, monospace; font-size: .8rem;
+    color: var(--muted); margin: 0 0 .75rem; }
+  .badge { display: inline-block; font-size: .68rem; font-family: ui-monospace, monospace;
+    border: 1px solid var(--line); border-radius: 999px; padding: .05rem .45rem;
+    color: var(--muted); background: var(--soft); }
+  .actions { display: flex; gap: .5rem; align-items: center; margin-top: .75rem;
+    flex-wrap: wrap; }
+  .check { width: 4.5rem; text-align: center; }
+  .check input { width: 1rem; height: 1rem; }
+</style>
+</head>
+<body>
+<main>
+  <p class="crumbs"><a href="/">← services</a></p>
+  <div class="top">
+    <h1>{{.Service}}</h1>
+    {{if .Bound}}<span class="badge">bound</span>{{else}}<span class="badge">unbound</span>{{end}}
+    <span class="meta">{{.MaskedCount}} masked</span>
+    <span class="meta">·</span>
+    <a href="/edit?name={{.Service}}">edit cURL</a>
+  </div>
+
+  {{if .Err}}<p class="err">{{.Err}}</p>{{end}}
+
+  <div class="controls">
+    {{if .Projects}}
+    <form method="get" action="/service">
+      <input type="hidden" name="name" value="{{.Service}}">
+      {{if not .ShowValues}}<input type="hidden" name="values" value="0">{{end}}
+      <div>
+        <label for="project">project</label>
+        <select id="project" name="project">
+          <option value="">— pick —</option>
+          {{range .Projects}}
+          <option value="{{.ID}}"{{if eq .ID $.Project}} selected{{end}}>{{.Name}} ({{.Slug}})</option>
+          {{end}}
+        </select>
+      </div>
+      <button type="submit">show</button>
+    </form>
+    {{end}}
+
+    {{if .Project}}
+    <form method="get" action="/service">
+      <input type="hidden" name="name" value="{{.Service}}">
+      <input type="hidden" name="project" value="{{.Project}}">
+      {{if not .ShowValues}}<input type="hidden" name="values" value="0">{{end}}
+      <div>
+        <label for="env">environment</label>
+        <select id="env" name="env">
+          <option value="">— pick —</option>
+          {{range .Envs}}
+          <option value="{{.Slug}}"{{if eq .Slug $.Env}} selected{{end}}>{{.Name}} ({{.Slug}})</option>
+          {{end}}
+        </select>
+      </div>
+      <button type="submit">show</button>
+    </form>
+    {{end}}
+
+    {{if and .Project .Env}}
+    <form method="get" action="/service">
+      <input type="hidden" name="name" value="{{.Service}}">
+      <input type="hidden" name="project" value="{{.Project}}">
+      <input type="hidden" name="env" value="{{.Env}}">
+      {{if not .ShowValues}}<input type="hidden" name="values" value="0">{{end}}
+      <div>
+        <label for="path">folder</label>
+        <select id="path" name="path">
+          <option value="{{.Path}}" selected>{{.Path}}</option>
+          {{range .Folders}}
+          <option value="{{.Path}}">{{.Path}}</option>
+          {{end}}
+        </select>
+      </div>
+      <button type="submit">go</button>
+    </form>
+    {{if ne .Path "/"}}<a href="{{href .Service .Project .Env .Parent .ShowValues}}">↑ up</a>{{end}}
+    {{end}}
+  </div>
+
+  {{if and .Project .Env}}
+    <p class="crumbs">{{.Project}} / {{.Env}} / {{.Path}} · {{if .ShowValues}}<a href="{{href .Service .Project .Env .Path false}}">hide values</a>{{else}}<a href="{{href .Service .Project .Env .Path true}}">show values</a>{{end}}</p>
+
+    <form method="post" action="/service">
+      <input type="hidden" name="name" value="{{.Service}}">
+      <input type="hidden" name="project" value="{{.Project}}">
+      <input type="hidden" name="environment" value="{{.Env}}">
+      <input type="hidden" name="path" value="{{.Path}}">
+      {{if .Secrets}}
+      <table>
+        <thead>
+          <tr>
+            <th>key</th>
+            {{if .ShowValues}}<th>value</th>{{end}}
+            <th>type</th>
+            <th class="check">mask</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Secrets}}
+          <tr>
+            <td class="mono">{{.Key}}</td>
+            {{if $.ShowValues}}<td class="value">{{.Value}}</td>{{end}}
+            <td class="muted mono">{{.Type}}</td>
+            <td class="check"><input type="checkbox" name="masked" value="{{.Key}}"{{if index $.Masked .Key}} checked{{end}} aria-label="mask {{.Key}}"></td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <p class="muted">No secrets at this folder.</p>
+      {{end}}
+      <div class="actions">
+        <button class="primary" type="submit">save target &amp; masks</button>
+        <button class="danger" type="submit" name="clear" value="1" formnovalidate>clear target</button>
+      </div>
+    </form>
+  {{end}}
+</main>
+</body>
+</html>

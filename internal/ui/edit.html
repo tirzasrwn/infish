@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>infish — {{if .Name}}{{.Name}}{{else}}add service{{end}}</title>
+<style>
+  :root {
+    --bg: #f7f6f3; --panel: #fff; --ink: #25252a; --muted: #6b6b76;
+    --line: #dddcd6; --accent: #3a5ccc; --danger: #b3261e; --soft: #f0efe9;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 60rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 .2rem; font-family: ui-monospace, monospace; }
+  .hint { font-family: ui-monospace, monospace; font-size: .78rem;
+    color: var(--muted); margin: 0 0 1.25rem; }
+  label { display: block; font-size: .72rem; color: var(--muted); margin: 0 0 .2rem;
+    text-transform: uppercase; letter-spacing: .06em; }
+  input[type=text], textarea { width: 100%; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--panel); color: var(--ink);
+    font-family: ui-monospace, monospace; font-size: .82rem; padding: .45rem .55rem; }
+  textarea { resize: vertical; min-height: 14rem; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .actions { display: flex; gap: .5rem; margin-top: .9rem; align-items: center; }
+  button, .btn { font: inherit; font-size: .8rem; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--panel); cursor: pointer;
+    padding: .32rem .7rem; text-decoration: none; color: var(--ink); }
+  button:hover, .btn:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .field { margin-bottom: .9rem; }
+  .muted { color: var(--muted); font-size: .82rem; }
+</style>
+</head>
+<body>
+<main>
+  <p class="hint"><a href="/">← services</a></p>
+  <h1>{{if .Name}}{{.Name}}{{else}}add service{{end}}</h1>
+  <p class="hint">Paste a GET request copied from the Infisical web UI (DevTools →
+    Network → Copy as cURL). Saving it opens the target page, where project,
+    environment, folder and masked keys are picked.</p>
+
+  <form method="post" action="/save">
+    <input type="hidden" name="original" value="{{.Name}}">
+    <div class="field">
+      <label for="name">service name</label>
+      <input id="name" type="text" name="name" value="{{.Name}}" required
+             pattern="[a-z0-9][a-z0-9_-]*" maxlength="64"
+             placeholder="my-api" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="curl">cURL</label>
+      <textarea id="curl" name="curl" required spellcheck="false">
+{{.Curl}}</textarea>
+    </div>
+    <div class="actions">
+      <button class="primary" type="submit">{{if .Name}}save{{else}}add{{end}}</button>
+      <span class="muted">The cURL is stored locally and never rendered in a list.</span>
+    </div>
+  </form>
+</main>
+</body>
+</html>
