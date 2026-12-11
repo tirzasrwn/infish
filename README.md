@@ -31,6 +31,9 @@ Output is JSON by default; add `--table` for humans.
   your account's privileges. Use an Infisical account with a Viewer role if the
   boundary matters.
 
+Agent skill: `skills/infish/SKILL.md`. Install with
+`cp -r skills/infish ~/.config/opencode/skills/`.
+
 Design: `docs/superpowers/specs/2026-12-11-infisical-readonly-cli-design.md`.
 
 ## Build
