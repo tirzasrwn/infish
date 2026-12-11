@@ -33,6 +33,7 @@ type browsePage struct {
 	Path      string
 	Folders   []infisical.Folder
 	Secrets   []infisical.Secret
+	Masked    map[string]bool
 	ShowValue bool
 	Err       string
 }
@@ -42,15 +43,14 @@ func (s *server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	q := r.URL.Query()
 	p := browsePage{
-		Service:   strings.TrimSpace(r.URL.Query().Get("service")),
-		Project:   strings.TrimSpace(r.URL.Query().Get("project")),
-		Env:       strings.TrimSpace(r.URL.Query().Get("env")),
-		Path:      strings.TrimSpace(r.URL.Query().Get("path")),
-		ShowValue: r.URL.Query().Get("values") != "0",
-	}
-	if p.Path == "" {
-		p.Path = "/"
+		Service:   strings.TrimSpace(q.Get("service")),
+		Project:   strings.TrimSpace(q.Get("project")),
+		Env:       strings.TrimSpace(q.Get("env")),
+		Path:      strings.TrimSpace(q.Get("path")),
+		Masked:    map[string]bool{},
+		ShowValue: q.Get("values") != "0",
 	}
 
 	names, err := s.st.List()
@@ -63,6 +63,30 @@ func (s *server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	if p.Service == "" {
 		s.renderBrowse(w, p)
 		return
+	}
+
+	cfg, err := s.st.ReadConfig(p.Service)
+	if err != nil {
+		s.browseError(w, p, err)
+		return
+	}
+	for _, k := range cfg.MaskedKeys {
+		p.Masked[k] = true
+	}
+	// The bound target fills whatever the query did not name explicitly.
+	if cfg.Bound() {
+		if q.Get("project") == "" {
+			p.Project = cfg.Project
+		}
+		if q.Get("env") == "" {
+			p.Env = cfg.Environment
+		}
+		if q.Get("path") == "" {
+			p.Path = cfg.PathOrRoot()
+		}
+	}
+	if p.Path == "" {
+		p.Path = "/"
 	}
 
 	ctx := r.Context()

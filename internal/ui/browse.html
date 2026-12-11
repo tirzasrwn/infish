@@ -44,6 +44,10 @@
     color: var(--muted); font-weight: 600; }
   tr:last-child td { border-bottom: 0; }
   td.key { font-family: ui-monospace, monospace; font-size: .82rem; white-space: nowrap; }
+  .badge { font-family: system-ui, sans-serif; font-size: .65rem; font-weight: 600;
+    letter-spacing: .04em; text-transform: uppercase; color: var(--danger);
+    border: 1px solid #e0a6a2; background: #fdecea; border-radius: 4px;
+    padding: 0 .3rem; margin-left: .35rem; }
   td.value { font-family: ui-monospace, monospace; font-size: .78rem;
     word-break: break-all; max-width: 46rem; }
   td.value.secret { color: var(--muted); }
@@ -152,7 +156,7 @@
       <tbody>
         {{range .Secrets}}
         <tr>
-          <td class="key">{{.Key}}</td>
+          <td class="key">{{.Key}}{{if index $.Masked .Key}}<span class="badge">masked in CLI</span>{{end}}</td>
           {{if $.ShowValue}}<td class="value">{{.Value}}</td>{{end}}
           <td>{{.Type}}</td>
           <td class="value">{{.Comment}}</td>

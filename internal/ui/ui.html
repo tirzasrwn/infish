@@ -34,6 +34,8 @@
   .service > summary::marker { color: var(--muted); }
   .service .name { font-family: ui-monospace, monospace; font-weight: 600; }
   .service .updated { margin-left: auto; font-size: .75rem; color: var(--muted); }
+  .service .bound { font-size: .75rem; color: var(--muted);
+    font-family: ui-monospace, monospace; }
   .body { border-top: 1px solid var(--line); padding: .75rem; }
   .empty { color: var(--muted); font-size: .9rem; }
   label { display: block; font-size: .78rem; color: var(--muted); margin: 0 0 .2rem; }
@@ -77,6 +79,11 @@
       <details>
         <summary>
           <span class="name">{{.Name}}</span>
+          {{if .Bound}}
+          <span class="bound">bound: {{.Project}} / {{.Env}} / {{.Path}} · {{.Masked}} masked</span>
+          {{else}}
+          <span class="bound">unbound</span>
+          {{end}}
           <span class="updated">{{.Updated}}</span>
         </summary>
         <div class="body">
@@ -95,6 +102,7 @@
           </form>
           <div class="actions">
             <a class="path" href="/browse?service={{.Name}}">browse secrets →</a>
+            <a class="path" href="/configure?service={{.Name}}">configure target →</a>
           </div>
           <form method="post" action="/delete">
             <input type="hidden" name="name" value="{{.Name}}">

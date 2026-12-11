@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -141,6 +142,7 @@ func newHandler(dir, token string, open func(curl string) (browser, error)) http
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleList)
 	mux.HandleFunc("/browse", s.handleBrowse)
+	mux.HandleFunc("/configure", s.handleConfigure)
 	mux.HandleFunc("/save", s.handleSave)
 	mux.HandleFunc("/delete", s.handleDelete)
 	return s.requireToken(mux)
@@ -226,6 +228,11 @@ type row struct {
 	Name    string
 	Curl    string
 	Updated string
+	Bound   bool
+	Project string
+	Env     string
+	Path    string
+	Masked  int
 }
 
 type page struct {
@@ -259,7 +266,20 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		p.Rows = append(p.Rows, row{Name: name, Curl: text, Updated: modTime(s.st.Path(name))})
+		cfg, err := s.st.ReadConfig(name)
+		if err != nil {
+			continue
+		}
+		p.Rows = append(p.Rows, row{
+			Name:    name,
+			Curl:    text,
+			Updated: modTime(s.st.Path(name)),
+			Bound:   cfg.Bound(),
+			Project: cfg.Project,
+			Env:     cfg.Environment,
+			Path:    cfg.PathOrRoot(),
+			Masked:  len(cfg.MaskedKeys),
+		})
 	}
 	s.render(w, p)
 }
@@ -311,7 +331,7 @@ func (s *server) handleSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, "/configure?service="+url.QueryEscape(name), http.StatusSeeOther)
 }
 
 func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
@@ -332,6 +352,9 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 			default:
 				return http.StatusInternalServerError, err
 			}
+		}
+		if err := s.st.DeleteConfig(name); err != nil {
+			return http.StatusInternalServerError, fmt.Errorf("deleted %q but could not remove its config: %w", name, err)
 		}
 		return http.StatusSeeOther, nil
 	}()
