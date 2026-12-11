@@ -1,0 +1,409 @@
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func jwtFor(org string) string {
+	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"organizationId":"` + org + `"}`))
+	return "header." + payload + ".signature"
+}
+
+// fakeInfisical serves the read-only endpoints for project "p1" / env "prod".
+func fakeInfisical(t *testing.T, secrets []map[string]string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected method %s", r.Method)
+		}
+		switch r.URL.Path {
+		case "/api/v2/organizations/org1/workspaces":
+			fmt.Fprint(w, `{"workspaces":[
+				{"id":"p1","name":"API","slug":"api"},
+				{"id":"p2","name":"Worker","slug":"worker"}
+			]}`)
+		case "/api/v1/workspace/p1":
+			fmt.Fprint(w, `{"workspace":{"id":"p1","environments":[
+				{"name":"Development","slug":"dev"},
+				{"name":"Production","slug":"prod"}
+			]}}`)
+		case "/api/v1/workspace/api":
+			http.NotFound(w, r)
+		case "/api/v1/workspace/slug/api":
+			fmt.Fprint(w, `{"workspace":{"id":"p1"}}`)
+		case "/api/v1/folders":
+			fmt.Fprint(w, `{"folders":[
+				{"name":"apps","path":"/apps"},
+				{"name":"jobs","path":"/jobs"}
+			]}`)
+		case "/api/v3/secrets/raw":
+			body, _ := json.Marshal(map[string]any{"secrets": secrets})
+			w.Write(body)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+}
+
+func curlText(srv *httptest.Server) string {
+	return fmt.Sprintf("curl '%s/api/v1/folders' -H 'Authorization: Bearer %s'", srv.URL, jwtFor("org1"))
+}
+
+func runCLI(args []string, stdin string, piped bool) (int, string, string) {
+	var out, errOut bytes.Buffer
+	code := run(args, strings.NewReader(stdin), &out, &errOut, piped)
+	return code, out.String(), errOut.String()
+}
+
+func defaultSecrets() []map[string]string {
+	return []map[string]string{
+		{"secretKey": "ZED", "secretValue": "last", "type": "shared", "secretPath": "/", "secretComment": ""},
+		{"secretKey": "ALPHA", "secretValue": "first", "type": "personal", "secretPath": "/", "secretComment": "note"},
+	}
+}
+
+func TestProjectsJSON(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"projects", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	want := `[{"id":"p1","name":"API","slug":"api"},{"id":"p2","name":"Worker","slug":"worker"}]` + "\n"
+	if out != want {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestProjectsTable(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"--table", "projects", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("lines = %q", lines)
+	}
+	if fields := strings.Fields(lines[0]); strings.Join(fields, " ") != "ID NAME SLUG" {
+		t.Fatalf("header = %q", lines[0])
+	}
+	if fields := strings.Fields(lines[1]); strings.Join(fields, " ") != "p1 API api" {
+		t.Fatalf("row = %q", lines[1])
+	}
+}
+
+func TestEnvsTable(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"envs", "api", "--table", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if fields := strings.Fields(lines[0]); strings.Join(fields, " ") != "NAME SLUG" {
+		t.Fatalf("header = %q", lines[0])
+	}
+	if fields := strings.Fields(lines[1]); strings.Join(fields, " ") != "Development dev" {
+		t.Fatalf("row = %q", lines[1])
+	}
+}
+
+func TestFoldersJSON(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"folders", "p1", "prod", "--path", "/", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	want := `[{"name":"apps","path":"/apps"},{"name":"jobs","path":"/jobs"}]` + "\n"
+	if out != want {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestSecretsSortedJSON(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"secrets", "p1", "prod", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	want := `[{"key":"ALPHA","value":"first","type":"personal","path":"/","comment":"note"},` +
+		`{"key":"ZED","value":"last","type":"shared","path":"/","comment":""}]` + "\n"
+	if out != want {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestSecretsNoValuesTable(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"secrets", "p1", "prod", "--no-values", "--table", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if fields := strings.Fields(lines[0]); strings.Join(fields, " ") != "KEY TYPE PATH" {
+		t.Fatalf("header = %q", lines[0])
+	}
+	if fields := strings.Fields(lines[1]); strings.Join(fields, " ") != "ALPHA personal /" {
+		t.Fatalf("row = %q", lines[1])
+	}
+}
+
+func TestSecretsTable(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"secrets", "p1", "prod", "--table", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if fields := strings.Fields(lines[0]); strings.Join(fields, " ") != "KEY TYPE PATH VALUE" {
+		t.Fatalf("header = %q", lines[0])
+	}
+	if fields := strings.Fields(lines[1]); strings.Join(fields, " ") != "ALPHA personal / first" {
+		t.Fatalf("row = %q", lines[1])
+	}
+}
+
+func TestGetSecret(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"get", "p1", "prod", "ZED", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	want := `{"key":"ZED","value":"last","type":"shared","path":"/","comment":""}` + "\n"
+	if out != want {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestGetSecretNotFound(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"get", "p1", "prod", "MISSING", "--curl", curlText(srv)}, "", false)
+	if code != 1 {
+		t.Fatalf("code=%d out=%q", code, out)
+	}
+	if !strings.Contains(errOut, "secret not found") {
+		t.Fatalf("stderr = %q", errOut)
+	}
+}
+
+func TestExportQuoting(t *testing.T) {
+	secrets := []map[string]string{
+		{"secretKey": "F", "secretValue": "$var"},
+		{"secretKey": "B", "secretValue": "two words"},
+		{"secretKey": "A", "secretValue": "plain"},
+		{"secretKey": "C", "secretValue": "line1\nline2"},
+		{"secretKey": "D", "secretValue": `quote"x`},
+		{"secretKey": "E", "secretValue": `back\slash`},
+	}
+	srv := fakeInfisical(t, secrets)
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"export", "p1", "prod", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	want := strings.Join([]string{
+		`A=plain`,
+		`B="two words"`,
+		`C="line1\nline2"`,
+		`D="quote\"x"`,
+		`E="back\\slash"`,
+		`F="$var"`,
+		``,
+	}, "\n")
+	if out != want {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestUsageErrors(t *testing.T) {
+	cases := [][]string{
+		{},
+		{"secrets", "p1"},
+		{"bogus"},
+	}
+	for _, args := range cases {
+		code, _, errOut := runCLI(args, "", false)
+		if code != 2 {
+			t.Fatalf("%v: code = %d", args, code)
+		}
+		if !strings.Contains(errOut, "usage:") {
+			t.Fatalf("%v: stderr = %q", args, errOut)
+		}
+	}
+}
+
+func TestNoInputIsUsageError(t *testing.T) {
+	code, _, errOut := runCLI([]string{"projects"}, "", false)
+	if code != 2 {
+		t.Fatalf("code = %d", code)
+	}
+	if !strings.Contains(errOut, "usage:") {
+		t.Fatalf("stderr = %q", errOut)
+	}
+}
+
+func TestRefusedCurlExitsUsage(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+	}))
+	defer srv.Close()
+
+	curl := fmt.Sprintf("curl '%s/api/v1/folders' -X POST -H 'Authorization: Bearer %s'", srv.URL, jwtFor("org1"))
+	code, _, errOut := runCLI([]string{"projects", "--curl", curl}, "", false)
+	if code != 2 {
+		t.Fatalf("code = %d stderr = %s", code, errOut)
+	}
+	if hits != 0 {
+		t.Fatalf("server hit %d times", hits)
+	}
+}
+
+func TestStdinInput(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"projects"}, curlText(srv), true)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, `"id":"p1"`) {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestServiceInput(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	dir := t.TempDir()
+	t.Setenv("INFISH_CURLS_DIR", dir)
+	if err := os.WriteFile(filepath.Join(dir, "api.curl"), []byte(curlText(srv)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := runCLI([]string{"-s", "api", "secrets", "p1", "prod"}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "ALPHA") {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+func TestAuditLineHasNoToken(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, _, errOut := runCLI([]string{"secrets", "p1", "prod", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	var audit map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(errOut)), &audit); err != nil {
+		t.Fatalf("stderr is not one JSON line: %v (%q)", err, errOut)
+	}
+	if audit["cmd"] != "secrets" || audit["project"] != "p1" || audit["env"] != "prod" || audit["path"] != "/" {
+		t.Fatalf("audit = %s", errOut)
+	}
+	if strings.Contains(errOut, jwtFor("org1")) || strings.Contains(errOut, "Bearer") {
+		t.Fatalf("audit leaked credentials: %s", errOut)
+	}
+}
+
+func TestAPIFailureExitOne(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	code, _, errOut := runCLI([]string{"projects", "--curl", curlText(srv)}, "", false)
+	if code != 1 {
+		t.Fatalf("code = %d stderr = %s", code, errOut)
+	}
+	if strings.Contains(errOut, jwtFor("org1")) {
+		t.Fatalf("stderr leaked token: %s", errOut)
+	}
+}
+
+func TestFoldersTable(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"folders", "p1", "prod", "--table", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if fields := strings.Fields(lines[0]); strings.Join(fields, " ") != "NAME PATH" {
+		t.Fatalf("header = %q", lines[0])
+	}
+	if fields := strings.Fields(lines[1]); strings.Join(fields, " ") != "apps /apps" {
+		t.Fatalf("row = %q", lines[1])
+	}
+}
+
+func TestRecursiveFlagSendsQuery(t *testing.T) {
+	var recursive string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/workspace/p1":
+			fmt.Fprint(w, `{"workspace":{"id":"p1"}}`)
+		case "/api/v3/secrets/raw":
+			recursive = r.URL.Query().Get("recursive")
+			fmt.Fprint(w, `{"secrets":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	code, _, errOut := runCLI([]string{"secrets", "p1", "prod", "--recursive", "--curl", curlText(srv)}, "", false)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if recursive != "true" {
+		t.Fatalf("recursive = %q", recursive)
+	}
+}
+
+func TestCurlFlagWinsOverStdin(t *testing.T) {
+	srv := fakeInfisical(t, defaultSecrets())
+	defer srv.Close()
+
+	code, out, errOut := runCLI([]string{"projects", "--curl", curlText(srv)}, "garbage not a curl", true)
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, `"id":"p1"`) {
+		t.Fatalf("out = %q", out)
+	}
+}
