@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>infish — stored curls</title>
+<style>
+  :root {
+    --bg: #f7f6f3; --panel: #fff; --ink: #25252a; --muted: #6b6b76;
+    --line: #dddcd6; --accent: #3a5ccc; --danger: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 system-ui, sans-serif;
+  }
+  main { max-width: 60rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
+  h2 { font-size: 1rem; margin: 0 0 .75rem; }
+  .kicker { margin: 0; font: 600 .7rem/1.4 ui-monospace, monospace;
+    letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .path, .hint { font-family: ui-monospace, monospace; font-size: .78rem;
+    color: var(--muted); word-break: break-all; }
+  .hint { margin-top: 0; }
+  .warn { border: 1px solid #e6c200; background: #fff8d6; color: #5a4a00;
+    padding: .6rem .75rem; border-radius: 6px; font-size: .85rem; }
+  .warn code { font-family: ui-monospace, monospace; }
+  .services { list-style: none; margin: 1.5rem 0; padding: 0;
+    display: grid; gap: .5rem; }
+  .service { background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; overflow: hidden; }
+  .service > summary { cursor: pointer; padding: .6rem .8rem;
+    display: flex; gap: .75rem; align-items: baseline; }
+  .service > summary::marker { color: var(--muted); }
+  .service .name { font-family: ui-monospace, monospace; font-weight: 600; }
+  .service .updated { margin-left: auto; font-size: .75rem; color: var(--muted); }
+  .body { border-top: 1px solid var(--line); padding: .75rem; }
+  .empty { color: var(--muted); font-size: .9rem; }
+  label { display: block; font-size: .78rem; color: var(--muted); margin: 0 0 .2rem; }
+  input[type=text], textarea {
+    width: 100%; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--panel); color: var(--ink); font-family: ui-monospace, monospace;
+    font-size: .82rem; padding: .4rem .5rem;
+  }
+  textarea { resize: vertical; min-height: 7rem; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { font: inherit; font-size: .82rem; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--panel); cursor: pointer;
+    padding: .3rem .7rem; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--danger); }
+  .actions { display: flex; gap: .4rem; margin-top: .5rem; }
+  .new { background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: .75rem; display: grid; gap: .5rem; }
+  .row2 { display: flex; gap: .5rem; align-items: end; }
+  .row2 label { flex: 0 0 16rem; }
+  .row2 .grow { flex: 1; }
+</style>
+</head>
+<body>
+<main>
+  <p class="kicker">infish</p>
+  <h1>Stored curls</h1>
+  <p class="path">{{.StorePath}}</p>
+  <p class="hint">These files hold live credentials. The editor never contacts Infisical.</p>
+
+  {{if .GitWarn}}
+  <p class="warn">This repo does not ignore <code>{{.GitEntry}}</code>. Add <code>{{.GitEntry}}</code> to the top-level .gitignore.</p>
+  {{end}}
+
+  {{if .Rows}}
+  <ul class="services">
+    {{range .Rows}}
+    <li class="service">
+      <details>
+        <summary>
+          <span class="name">{{.Name}}</span>
+          <span class="updated">{{.Updated}}</span>
+        </summary>
+        <div class="body">
+          <form method="post" action="/save">
+            <input type="hidden" name="original" value="{{.Name}}">
+            <label for="name-{{.Name}}">service name</label>
+            <input id="name-{{.Name}}" type="text" name="name" value="{{.Name}}" required
+                   pattern="[a-z0-9][a-z0-9_-]*" maxlength="64"
+                   autocomplete="off" spellcheck="false">
+            <label for="curl-{{.Name}}">cURL</label>
+            <textarea id="curl-{{.Name}}" name="curl" required spellcheck="false">
+{{.Curl}}</textarea>
+            <div class="actions">
+              <button class="primary" type="submit">save</button>
+            </div>
+          </form>
+          <form method="post" action="/delete">
+            <input type="hidden" name="name" value="{{.Name}}">
+            <div class="actions">
+              <button class="danger" type="submit">delete {{.Name}}</button>
+            </div>
+          </form>
+        </div>
+      </details>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="empty">No stored curls yet. Add the first one below.</p>
+  {{end}}
+
+  <form class="new" method="post" action="/save">
+    <h2>Add service</h2>
+    <div>
+      <label for="new-name">service name</label>
+      <input id="new-name" type="text" name="name" required
+             pattern="[a-z0-9][a-z0-9_-]*" maxlength="64"
+             placeholder="new-service" autocomplete="off" spellcheck="false">
+    </div>
+    <div>
+      <label for="new-curl">cURL</label>
+      <textarea id="new-curl" name="curl" required spellcheck="false"
+                placeholder="Paste a cURL copied from your browser">
+</textarea>
+    </div>
+    <div class="actions">
+      <button class="primary" type="submit">add</button>
+    </div>
+  </form>
+</main>
+</body>
+</html>
