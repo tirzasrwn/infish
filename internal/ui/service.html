@@ -64,6 +64,10 @@
     flex-wrap: wrap; }
   .check { width: 4.5rem; text-align: center; }
   .check input { width: 1rem; height: 1rem; }
+  .filter { display: flex; gap: .5rem; align-items: center; margin: 0 0 .6rem; }
+  .filter input[type=search] { flex: 1; min-width: 20rem; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--panel); color: var(--ink);
+    font-family: ui-monospace, monospace; font-size: .82rem; padding: .38rem .5rem; }
 </style>
 </head>
 <body>
@@ -131,26 +135,25 @@
         <noscript><button type="submit">go</button></noscript>
       </div>
     </form>
-    {{if .ShowValues}}<a class="btn" href="{{href .Service .Project .Env .Path false .Query}}">hide values</a>{{else}}<a class="btn" href="{{href .Service .Project .Env .Path true .Query}}">show values</a>{{end}}
+    {{if .ShowValues}}<a class="btn" href="{{href .Service .Project .Env .Path false}}">hide values</a>{{else}}<a class="btn" href="{{href .Service .Project .Env .Path true}}">show values</a>{{end}}
+    <button class="primary" type="submit" form="target-form">save target &amp; masks</button>
+    <button class="danger" type="submit" name="clear" value="1" form="target-form" formnovalidate>clear target</button>
     {{end}}
   </div>
 
   {{if and .Project .Env}}
-    {{if .Query}}<p class="muted">{{.Filtered}} of {{.Total}} keys match “{{.Query}}”.</p>{{end}}
-    <form method="post" action="/service">
+    <div class="filter">
+      <input type="search" id="secret-filter" placeholder="filter key and value" autocomplete="off" spellcheck="false" aria-label="filter key and value">
+      <span class="muted" id="filter-count"></span>
+    </div>
+    <form id="target-form" method="post" action="/service">
       <input type="hidden" name="name" value="{{.Service}}">
       <input type="hidden" name="project" value="{{.Project}}">
       <input type="hidden" name="environment" value="{{.Env}}">
       <input type="hidden" name="path" value="{{.Path}}">
       {{if not .ShowValues}}<input type="hidden" name="values" value="0">{{end}}
-      <div class="actions">
-        <input type="text" name="q" value="{{.Query}}" placeholder="search key and value" aria-label="search key and value">
-        <button type="submit" formmethod="get" formaction="/service" formnovalidate>search</button>
-        <button class="primary" type="submit">save target &amp; masks</button>
-        <button class="danger" type="submit" name="clear" value="1" formnovalidate>clear target</button>
-      </div>
       {{if .Secrets}}
-      <table>
+      <table id="secret-table">
         <thead>
           <tr>
             <th>key</th>
@@ -171,10 +174,35 @@
         </tbody>
       </table>
       {{else}}
-      <p class="muted">{{if .Query}}No keys match this search.{{else}}No secrets at this folder.{{end}}</p>
+      <p class="muted">No secrets at this folder.</p>
       {{end}}
+      <p class="muted" id="filter-empty" hidden>No keys match this filter.</p>
     </form>
   {{end}}
 </main>
+<script>
+(function () {
+  var input = document.getElementById("secret-filter");
+  var table = document.getElementById("secret-table");
+  if (!input || !table) return;
+  var rows = Array.prototype.slice.call(table.querySelectorAll("tbody tr"));
+  var count = document.getElementById("filter-count");
+  var empty = document.getElementById("filter-empty");
+  function apply() {
+    var terms = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    var shown = 0;
+    rows.forEach(function (row) {
+      var text = row.textContent.toLowerCase();
+      var match = terms.every(function (t) { return text.indexOf(t) !== -1; });
+      row.hidden = !match;
+      if (match) shown++;
+    });
+    if (count) count.textContent = terms.length ? shown + " of " + rows.length + " keys" : "";
+    if (empty) empty.hidden = !(terms.length && shown === 0);
+  }
+  input.addEventListener("input", apply);
+  apply();
+})();
+</script>
 </body>
 </html>

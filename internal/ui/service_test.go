@@ -150,7 +150,7 @@ func TestServicePageCombinesSecretsAndTarget(t *testing.T) {
 		t.Fatalf("target = %q %q %q", fb.gotProject, fb.gotEnv, fb.gotPath)
 	}
 	for _, want := range []string{
-		"<table>", "API (api)", "Production (prod)", "DB_HOST", "db.internal",
+		"<table", "API (api)", "Production (prod)", "DB_HOST", "db.internal",
 		`name="masked" value="DB_PASSWORD" checked`, "/edit?name=api",
 	} {
 		if !strings.Contains(body, want) {
@@ -419,8 +419,11 @@ func TestActionsAboveTableAndNoBreadcrumb(t *testing.T) {
 	}
 	_, body := getAuthed(t, srv, "/service?name=api")
 
+	if !strings.Contains(body, `form="target-form"`) {
+		t.Fatal("save/clear buttons are not wired to the target form")
+	}
 	save := strings.Index(body, "save target")
-	table := strings.Index(body, "<table>")
+	table := strings.Index(body, "<table")
 	if save < 0 || table < 0 || save > table {
 		t.Fatalf("save action is not above the table: save=%d table=%d", save, table)
 	}
@@ -436,66 +439,27 @@ func TestActionsAboveTableAndNoBreadcrumb(t *testing.T) {
 	}
 }
 
-func TestSearchByKeyAndValue(t *testing.T) {
-	fb, srv, dir := newServiceServer(t)
+func TestFilterIsClientSide(t *testing.T) {
+	_, srv, dir := newServiceServer(t)
 	st := store.New(dir)
 	if err := st.WriteConfig("api", store.Config{Project: "p1", Environment: "prod", Path: "/apis"}); err != nil {
 		t.Fatal(err)
 	}
-	fb.secrets = []infisical.Secret{
-		{Key: "DB_HOST", Value: "db.internal", Type: "shared"},
-		{Key: "DB_PASSWORD", Value: "s3cret", Type: "shared"},
-		{Key: "APP_NAME", Value: "billing", Type: "shared"},
-	}
-
-	_, body := getAuthed(t, srv, "/service?name=api&project=p1&env=prod&q=password")
-	if !strings.Contains(body, "DB_PASSWORD") || strings.Contains(body, "DB_HOST") || strings.Contains(body, "APP_NAME") {
-		t.Fatalf("key search wrong: %s", body)
-	}
-	if !strings.Contains(body, "1 of 3 keys match") {
-		t.Fatalf("match count missing: %s", body)
-	}
-
-	_, body = getAuthed(t, srv, "/service?name=api&project=p1&env=prod&q=INTERNAL")
-	if !strings.Contains(body, "DB_HOST") || strings.Contains(body, "DB_PASSWORD") {
-		t.Fatalf("value search wrong: %s", body)
-	}
-	if !strings.Contains(body, `name="q" value="INTERNAL"`) {
-		t.Fatalf("query not kept in the search field: %s", body)
-	}
-
-	_, body = getAuthed(t, srv, "/service?name=api&project=p1&env=prod&q=zzz")
-	if !strings.Contains(body, "No keys match this search.") {
-		t.Fatalf("empty search note missing: %s", body)
-	}
-}
-
-func TestSearchOneBoxMatchesKeyAndValueTerms(t *testing.T) {
-	fb, srv, dir := newServiceServer(t)
-	st := store.New(dir)
-	if err := st.WriteConfig("api", store.Config{Project: "p1", Environment: "prod", Path: "/apis"}); err != nil {
-		t.Fatal(err)
-	}
-	fb.secrets = []infisical.Secret{
-		{Key: "DB_HOST", Value: "db.internal", Type: "shared"},
-		{Key: "DB_PASSWORD", Value: "s3cret", Type: "shared"},
-		{Key: "REDIS_HOST", Value: "cache.internal", Type: "shared"},
-	}
-
-	// One term in the key and another in the value, in a single query.
-	_, body := getAuthed(t, srv, "/service?name=api&project=p1&env=prod&q=db+internal")
-	if !strings.Contains(body, "DB_HOST") {
-		t.Fatalf("combined key/value search missed DB_HOST: %s", body)
-	}
-	for _, unwanted := range []string{"DB_PASSWORD", "REDIS_HOST"} {
-		if strings.Contains(body, unwanted) {
-			t.Fatalf("combined search kept %s", unwanted)
+	_, body := getAuthed(t, srv, "/service?name=api")
+	for _, want := range []string{
+		`id="secret-filter"`,
+		`id="secret-table"`,
+		`addEventListener("input"`,
+		`id="filter-empty" hidden`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q", want)
 		}
 	}
-
-	// Terms across two different values do not match.
-	_, body = getAuthed(t, srv, "/service?name=api&project=p1&env=prod&q=s3cret+cache")
-	if !strings.Contains(body, "No keys match this search.") {
-		t.Fatalf("cross-row terms matched: %s", body)
+	if strings.Contains(body, `type="submit" formaction="/service"`) || strings.Contains(body, ">search</button>") {
+		t.Fatal("search button still rendered")
+	}
+	if strings.Contains(body, `name="q"`) {
+		t.Fatal("server-side search query input still rendered")
 	}
 }
