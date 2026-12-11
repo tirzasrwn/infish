@@ -349,10 +349,17 @@ func gitIgnoreWarning(dir string) (bool, string) {
 	if err != nil {
 		return true, entry
 	}
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == entry || line == "/"+entry {
-			return false, ""
+	// An ignored ancestor (e.g. "curls/" covering "curls/infish/") is enough.
+	for p := rel; ; p = filepath.Dir(p) {
+		cand := filepath.ToSlash(p) + "/"
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if line == cand || line == "/"+cand {
+				return false, ""
+			}
+		}
+		if parent := filepath.Dir(p); parent == p {
+			break
 		}
 	}
 	return true, entry

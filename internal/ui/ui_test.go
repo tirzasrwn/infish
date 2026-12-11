@@ -403,3 +403,17 @@ func TestAddrValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestGitIgnoreWarningAncestor(t *testing.T) {
+	top := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(top, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(top, ".gitignore"), []byte("/curls/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(top, "curls", "infish")
+	if warn, entry := gitIgnoreWarning(dir); warn {
+		t.Fatalf("dir covered by ancestor entry warned about %q", entry)
+	}
+}

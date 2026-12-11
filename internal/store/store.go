@@ -12,7 +12,9 @@ import (
 )
 
 const (
-	DefaultDir = "curls"
+	// Default keeps infish curls apart from the curls/ store that portsh,
+	// portlog, doksh and doklog share in the same project directory.
+	DefaultDir = "curls/infish"
 	EnvDir     = "INFISH_CURLS_DIR"
 	ext        = ".curl"
 )
@@ -27,7 +29,7 @@ type Store struct {
 }
 
 // New returns a store rooted at dir. An empty dir falls back to
-// $INFISH_CURLS_DIR, then ./curls.
+// $INFISH_CURLS_DIR, then ./curls/infish.
 func New(dir string) *Store {
 	if dir == "" {
 		dir = os.Getenv(EnvDir)

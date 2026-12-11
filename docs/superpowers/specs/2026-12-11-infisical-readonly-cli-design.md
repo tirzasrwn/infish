@@ -18,8 +18,9 @@ Same family as `portsh`, `portlog`, `doksh`, `doklog`, `pinhole`.
 - Never print credentials: the bearer token, cookies and `refreshToken` never
   appear in stdout, stderr or audit records.
 - JSON output by default so agents can parse it; `--table` for humans.
-- Optional local store `curls/<service>.curl` so an agent can call
-  `infish secrets api prod` without handling the cURL itself.
+- Optional local store `curls/infish/<service>.curl` (kept apart from the portsh/portlog/doklog
+  `curls/` store) so an agent can call `infish -s api secrets <project> prod`
+  without handling the cURL itself.
 - Optional loopback-only web editor (`infish ui`) to refresh/edit stored cURLs.
 
 ## Non-goals
@@ -53,7 +54,7 @@ Global input flags (mutually exclusive, first match wins):
 ```text
 --curl-file PATH        read the copied cURL from a file
 --curl TEXT             inline cURL (rarely useful in a shell)
--s, --service NAME      read curls/<NAME>.curl
+-s, --service NAME      read curls/infish/<NAME>.curl
 stdin                   pipe: xclip -selection clipboard -o | infish projects
 ```
 
@@ -83,7 +84,7 @@ Any other method or path is refused before a request is made.
 Bearer`, cookies, and any other headers required by the instance (e.g.
 `X-Infisical-*`). Use as-is. Expires when the browser's access token expires.
 
-**2. Stored cURL.** `curls/<service>.curl` holds the copied request; commands
+**2. Stored cURL.** `curls/infish/<service>.curl` holds the copied request; commands
 accept the service name instead of reading stdin. `curls/` is gitignored along
 with `*.curl` and `/curl.txt`.
 
@@ -107,12 +108,14 @@ error `2`.
 
 ## Storage and UI
 
-`internal/store`: directory `$INFISH_CURLS_DIR` or `./curls`; names validated
+`internal/store`: directory `$INFISH_CURLS_DIR` or `./curls/infish` (its own
+subdirectory, so it never collides with the `curls/<service>.curl` store that
+`portsh`, `portlog`, `doksh` and `doklog` share in the same project); names validated
 `^[a-z0-9][a-z0-9_-]*$`; files written atomically `0600`, directory `0700`.
 
 `infish ui`: loopback-only editor for the same store. Per-run random token in
 the URL, HttpOnly cookie after first load, no cross-origin mutation, `-addr`
-refused when not loopback. Lists, edits, adds and deletes `curls/<service>.curl`.
+refused when not loopback. Lists, edits, adds and deletes `curls/infish/<service>.curl`.
 Saving a name that exists under a different service is refused. Never contacts
 Infisical.
 
@@ -121,7 +124,7 @@ Infisical.
 ```text
 cmd/infish/main.go        CLI entrypoint, flags, output formatting
 internal/infisical        cURL parsing, auth, GET-only client, commands
-internal/store            curls/<service>.curl store
+internal/store            curls/infish store
 internal/ui               embedded editor (ui.html)
 ```
 

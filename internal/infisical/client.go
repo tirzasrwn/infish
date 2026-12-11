@@ -82,7 +82,7 @@ func New(curlText string) (*Client, error) {
 		return nil, err
 	}
 	if req.bearer == "" && req.refresh == "" {
-		return nil, usageError("cURL has no Authorization bearer token or refreshToken cookie; copy a request from a logged-in Infisical page")
+		return nil, usageError("cURL has no Authorization bearer token or refreshToken cookie; this is not an Infisical cURL (portsh/portlog/doklog store theirs in curls/<name>.curl, infish in curls/infish/<name>.curl)")
 	}
 	return &Client{
 		origin:     req.origin,

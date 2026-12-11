@@ -554,3 +554,19 @@ func TestHelpText(t *testing.T) {
 		}
 	}
 }
+
+func TestForeignStoredCurlHint(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("INFISH_CURLS_DIR", dir)
+	// A portsh/portlog-style curl with no Infisical credentials.
+	if err := os.WriteFile(filepath.Join(dir, "api.curl"), []byte("curl 'http://portainer.example/api/endpoints/1/docker/containers/x/logs'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runCLI([]string{"-s", "api", "projects"}, "", false)
+	if code != 2 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(errOut, "curls/infish/") {
+		t.Fatalf("hint missing: %s", errOut)
+	}
+}

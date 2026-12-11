@@ -33,7 +33,7 @@ READ-ONLY BY DESIGN
 INPUT — one of these, in this precedence order
   --curl TEXT          inline cURL command
   --curl-file PATH     cURL saved in a file
-  -s, --service NAME   stored curls/NAME.curl (see "infish ui")
+  -s, --service NAME   stored curls/infish/NAME.curl (see "infish ui")
   stdin                a piped cURL: xclip -selection clipboard -o | infish ...
 
   In the browser: DevTools -> Network -> a GET /api/... request ->
@@ -46,7 +46,7 @@ COMMANDS
   secrets <project> <env>           secrets with values, sorted by key
   get <project> <env> KEY           one secret by key
   export <project> <env>            dotenv lines (KEY=value) to stdout
-  ui                                loopback-only editor for stored curls
+  ui                                loopback-only editor for curls/infish/
 
   <project> is a project ID or slug. <env> is an environment slug such as
   dev, staging or prod. Run "projects" and "envs" first when unsure.
@@ -77,7 +77,7 @@ EXAMPLES
   xclip -selection clipboard -o | infish get billing prod DATABASE_URL
 
   # stored sessions
-  infish ui                       # human pastes/refreshes curls/NAME.curl
+  infish ui                       # human pastes/refreshes curls/infish/NAME.curl
   infish -s api envs billing
   infish -s api secrets billing prod --no-values
 
@@ -87,7 +87,7 @@ EXAMPLES
 
 NOTES FOR AGENTS
   Parse the JSON output; use --table only when showing a human. Ask for a
-  service name instead of reading curls/ (live credentials). Never attempt
+  service name instead of reading curls/infish/ (live credentials). Never attempt
   writes, never print the cURL or token, and fetch only the keys the task needs.
 
 More: README.md, skills/infish/SKILL.md, docs/superpowers/specs/.

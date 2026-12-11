@@ -1,6 +1,6 @@
 ---
 name: infish
-description: Read-only Infisical secrets inspection through the infish CLI, fed by a cURL copied from the Infisical web UI. Use to list projects and environments, read one secret or a whole environment, export a dotenv, or debug missing/expired sessions, 401/403, or wrong-host errors. Never use the Infisical API directly, the Infisical CLI, or read `curls/` files.
+description: Read-only Infisical secrets inspection through the infish CLI, fed by a cURL copied from the Infisical web UI. Use to list projects and environments, read one secret or a whole environment, export a dotenv, or debug missing/expired sessions, 401/403, or wrong-host errors. Never use the Infisical API directly, the Infisical CLI, or read `curls/infish/` files.
 ---
 
 # infish
@@ -14,7 +14,7 @@ change happens in the Infisical web UI.
 
 1. **Use `infish` for all Infisical inspection.** Never call the Infisical API
    with `curl` directly, never use the `infisical` CLI or SDK, and never read
-   `.env`, `curls/`, or any file holding a session cookie or token.
+   `.env`, `curls/infish/`, or any file holding a session cookie or token.
 2. **Writes are impossible by design.** Only `GET` to the allowlisted endpoints
    is sent, plus one `POST /api/v1/auth/token` refresh exchange. Do not try to
    create, update or delete secrets, folders or projects; tell the human to do it
@@ -23,7 +23,7 @@ change happens in the Infisical web UI.
    the human named). Never edit its host, port, project id, environment or
    cookie, and never try another instance or account.
 4. **Never print credentials.** Do not echo the `Authorization` token, the
-   `refreshToken` cookie, or a stored `curls/*.curl` file. Secret *values* come
+   `refreshToken` cookie, or a stored `curls/infish/*.curl` file. Secret *values* come
    back in command output; that is fine when the task needs them, but do not
    paste them into chat, logs, commits or issues unless asked.
 5. **Read-only is not a permission boundary.** The copied browser session has
@@ -36,7 +36,7 @@ The human does one of:
 
 - DevTools → Network → any `/api/...` request → Copy as cURL, then pastes it or
   pipes it: `xclip -selection clipboard -o | infish projects`.
-- Saves it once: `infish ui`, paste under a service name (`curls/<service>.curl`).
+- Saves it once: `infish ui`, paste under a service name (`curls/infish/<service>.curl`).
   Then agents call `infish -s <service> ...`.
 
 A Chrome "Copy as cURL" carries both `Authorization: Bearer ...` and the
@@ -54,7 +54,7 @@ infish secrets <project> <env> [--path /] [--no-values] [--recursive]
 infish get <project> <env> KEY [--path /]
 infish export <project> <env> [--path /]         # dotenv lines
 
-infish -s api projects                           # stored curls/api.curl
+infish -s api projects                           # stored curls/infish/api.curl
 infish --curl-file req.curl secrets demo prod
 infish --table ...                               # aligned columns for humans
 ```
@@ -75,7 +75,7 @@ infish --table ...                               # aligned columns for humans
 
 ## Stored curls and the UI
 
-`curls/<service>.curl` are live credentials and are gitignored. Only the human
+`curls/infish/<service>.curl` are live credentials and are gitignored. Only the human
 creates or refreshes them, with `infish ui` (loopback-only, per-run token in the
 printed URL). Do not start `infish ui` unasked, do not hand-edit a stored curl,
 and do not ask for the file contents — ask for the service name instead.
@@ -104,4 +104,5 @@ refresh it in `infish ui`.
 - Never attempt writes, and do not retry a 403 with another account.
 - Secrets are sensitive: fetch the one key the task needs, not a whole
   production environment, unless the human asked for the dump.
-- `curls/` is a credential store. Read it only through `infish -s <name>`.
+- `curls/infish/` is infish's credential store (portsh/portlog/doklog keep theirs
+in `curls/<name>.curl`; never mix them). Read it only through `infish -s <name>`.
