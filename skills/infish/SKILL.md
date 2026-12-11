@@ -77,8 +77,11 @@ infish --table ...                               # aligned columns for humans
 
 `curls/infish/<service>.curl` are live credentials and are gitignored. Only the human
 creates or refreshes them, with `infish ui` (loopback-only, per-run token in the
-printed URL). Do not start `infish ui` unasked, do not hand-edit a stored curl,
-and do not ask for the file contents — ask for the service name instead.
+printed URL). The same page has a read-only **browse** view: pick service →
+project → environment → folder and see the keys (and values, by default) through
+the stored cURL, using the same allowlist. Do not start `infish ui` unasked, do
+not hand-edit a stored curl, and do not ask for the file contents — ask for the
+service name instead.
 
 If a stored curl stops working, report the service name and ask the human to
 refresh it in `infish ui`.

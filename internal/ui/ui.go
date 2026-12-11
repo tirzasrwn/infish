@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 
+	"infish/internal/infisical"
 	"infish/internal/store"
 )
 
@@ -120,16 +121,26 @@ func openBrowser(url string) error {
 // NewHandler returns the authenticated editor handler for the store at dir.
 // The token is the per-run secret printed in the URL.
 func NewHandler(dir, token string) http.Handler {
+	return newHandler(dir, token, nil)
+}
+
+// newHandler allows tests to inject the cURL to client constructor.
+func newHandler(dir, token string, open func(curl string) (browser, error)) http.Handler {
 	if token == "" {
 		panic("ui: empty token")
+	}
+	if open == nil {
+		open = func(curl string) (browser, error) { return infisical.New(curl) }
 	}
 	s := &server{
 		st:    store.New(dir),
 		token: token,
 		tpl:   template.Must(template.New("ui").Parse(uiHTML)),
+		open:  open,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleList)
+	mux.HandleFunc("/browse", s.handleBrowse)
 	mux.HandleFunc("/save", s.handleSave)
 	mux.HandleFunc("/delete", s.handleDelete)
 	return s.requireToken(mux)
@@ -139,6 +150,7 @@ type server struct {
 	st    *store.Store
 	token string
 	tpl   *template.Template
+	open  func(curl string) (browser, error)
 	// mu serialises the existence check and write in save and delete.
 	mu sync.Mutex
 }
@@ -320,6 +332,7 @@ func (s *server) render(w http.ResponseWriter, p page) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	_ = s.tpl.Execute(w, p)
 }
 

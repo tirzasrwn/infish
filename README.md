@@ -16,7 +16,7 @@ xclip -selection clipboard -o | infish get <project> prod DB_URL
 
 infish --curl-file request.curl envs <project>
 infish -s api secrets <project> prod   # stored curls/infish/api.curl
-infish ui                          # loopback editor for curls/
+infish ui                          # loopback editor + read-only secret browser
 ```
 
 Output is JSON by default; add `--table` for humans. `infish --help` prints the
@@ -28,6 +28,9 @@ full reference (input modes, commands, flags, output, exit codes, agent notes).
 - Redirects not followed.
 - Token, cookies and `refreshToken` never printed and never written to the audit
   line on stderr.
+- `infish ui` browses projects, environments, folders and secrets through a
+  stored cURL using the same client and allowlist; it never renders the cURL and
+  can only read.
 - This is accident prevention, not a security boundary. The copied session has
   your account's privileges. Use an Infisical account with a Viewer role if the
   boundary matters.

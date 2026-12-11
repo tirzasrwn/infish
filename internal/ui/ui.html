@@ -63,7 +63,8 @@
   <p class="kicker">infish</p>
   <h1>Stored curls</h1>
   <p class="path">{{.StorePath}}</p>
-  <p class="hint">These files hold live credentials. The editor never contacts Infisical.</p>
+  <p class="hint">These files hold live credentials. Editing is local only; the
+  <a href="/browse">browse</a> view reads through a stored cURL, read-only.</p>
 
   {{if .GitWarn}}
   <p class="warn">This repo does not ignore <code>{{.GitEntry}}</code>. Add <code>{{.GitEntry}}</code> to the top-level .gitignore.</p>
@@ -92,6 +93,9 @@
               <button class="primary" type="submit">save</button>
             </div>
           </form>
+          <div class="actions">
+            <a class="path" href="/browse?service={{.Name}}">browse secrets →</a>
+          </div>
           <form method="post" action="/delete">
             <input type="hidden" name="name" value="{{.Name}}">
             <div class="actions">

@@ -21,7 +21,8 @@ Same family as `portsh`, `portlog`, `doksh`, `doklog`, `pinhole`.
 - Optional local store `curls/infish/<service>.curl` (kept apart from the portsh/portlog/doklog
   `curls/` store) so an agent can call `infish -s api secrets <project> prod`
   without handling the cURL itself.
-- Optional loopback-only web editor (`infish ui`) to refresh/edit stored cURLs.
+- Optional loopback-only web editor (`infish ui`) to refresh/edit stored cURLs,
+  plus a read-only secret browser (see the UI secret browser design).
 
 ## Non-goals
 
@@ -113,11 +114,13 @@ subdirectory, so it never collides with the `curls/<service>.curl` store that
 `portsh`, `portlog`, `doksh` and `doklog` share in the same project); names validated
 `^[a-z0-9][a-z0-9_-]*$`; files written atomically `0600`, directory `0700`.
 
-`infish ui`: loopback-only editor for the same store. Per-run random token in
-the URL, HttpOnly cookie after first load, no cross-origin mutation, `-addr`
-refused when not loopback. Lists, edits, adds and deletes `curls/infish/<service>.curl`.
-Saving a name that exists under a different service is refused. Never contacts
-Infisical.
+`infish ui`: loopback-only editor for the same store, plus a read-only browser
+that reads through a stored cURL (`/browse`, see
+`2026-12-11-ui-secret-browser-design.md`). Per-run random token in the URL,
+HttpOnly cookie after first load, no cross-origin mutation, `-addr` refused when
+not loopback. Lists, edits, adds and deletes `curls/infish/<service>.curl`.
+Saving a name that exists under a different service is refused. The browser only
+sends the client allowlist; no writes.
 
 ## Layout
 
