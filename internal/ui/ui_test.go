@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -193,6 +194,105 @@ func TestRenameToExistingRefused(t *testing.T) {
 	}
 }
 
+func TestRenameMovesService(t *testing.T) {
+	dir, srv := newTestServer(t)
+	cookie := authCookie(t, srv)
+	st := store.New(dir)
+	if err := st.Write("one", "curl one"); err != nil {
+		t.Fatal(err)
+	}
+
+	resp := formPost(t, srv, "/save", url.Values{"original": {"one"}, "name": {"three"}, "curl": {"curl three"}}, cookie)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("rename status = %d, want 303", resp.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "one.curl")); !os.IsNotExist(err) {
+		t.Fatalf("old file still exists after rename: %v", err)
+	}
+	if got, err := st.Read("three"); err != nil || got != "curl three" {
+		t.Fatalf("new file = %q, %v", got, err)
+	}
+	body, status := getWithCookie(t, srv, cookie)
+	if status != http.StatusOK || !strings.Contains(body, "three") {
+		t.Fatalf("list missing renamed service: status %d", status)
+	}
+}
+
+func TestDeleteMissingIs404(t *testing.T) {
+	_, srv := newTestServer(t)
+	cookie := authCookie(t, srv)
+
+	resp := formPost(t, srv, "/delete", url.Values{"name": {"ghost"}}, cookie)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("delete missing status = %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestXSSRoundTrip(t *testing.T) {
+	dir, srv := newTestServer(t)
+	cookie := authCookie(t, srv)
+	hostile := "curl x </textarea><script>alert('xss')</script>"
+	if err := store.New(dir).Write("evil", hostile); err != nil {
+		t.Fatal(err)
+	}
+
+	body, status := getWithCookie(t, srv, cookie)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	if strings.Contains(body, "</textarea><script>") {
+		t.Fatal("stored curl rendered as raw markup")
+	}
+	if !strings.Contains(body, "&lt;/textarea&gt;&lt;script&gt;") {
+		t.Fatal("stored curl was not HTML-escaped")
+	}
+	if strings.Contains(body, "<script>alert") {
+		t.Fatal("script tag from stored curl reached the page")
+	}
+}
+
+func TestTokenNotRendered(t *testing.T) {
+	_, srv := newTestServer(t)
+	resp, err := http.Get(srv.URL + "/?t=" + testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), testToken) {
+		t.Fatal("token rendered into the page")
+	}
+	if got := resp.Header.Get("X-Frame-Options"); got != "DENY" {
+		t.Fatalf("X-Frame-Options = %q", got)
+	}
+	if got := resp.Header.Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+		t.Fatalf("Content-Security-Policy = %q", got)
+	}
+	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q", got)
+	}
+}
+
+func TestTextareaNewlinePreserved(t *testing.T) {
+	dir, srv := newTestServer(t)
+	cookie := authCookie(t, srv)
+	if err := store.New(dir).Write("lead", "\ncurl leading"); err != nil {
+		t.Fatal(err)
+	}
+	body, status := getWithCookie(t, srv, cookie)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	if !strings.Contains(body, "spellcheck=\"false\">\n\ncurl leading</textarea>") {
+		t.Fatal("leading newline in stored curl was not preserved")
+	}
+}
+
 func TestCrossOriginPostRefused(t *testing.T) {
 	dir, srv := newTestServer(t)
 	cookie := authCookie(t, srv)
@@ -245,6 +345,30 @@ func TestGitIgnoreWarning(t *testing.T) {
 	}
 }
 
+func TestLocalhostResolvedBeforeListen(t *testing.T) {
+	got, err := normalizeAddr("localhost:0")
+	if err != nil {
+		t.Fatalf("normalizeAddr(localhost:0): %v", err)
+	}
+	host, _, err := net.SplitHostPort(got)
+	if err != nil {
+		t.Fatalf("normalizeAddr(localhost:0) = %q: %v", got, err)
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		t.Fatalf("normalizeAddr(localhost:0) = %q, want an explicit loopback IP", got)
+	}
+}
+
+func TestEmptyTokenRejected(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("NewHandler accepted an empty token")
+		}
+	}()
+	NewHandler(t.TempDir(), "")
+}
+
 func TestAddrValidation(t *testing.T) {
 	tests := []struct {
 		in      string
@@ -254,7 +378,6 @@ func TestAddrValidation(t *testing.T) {
 		{"", "127.0.0.1:0", false},
 		{"127.0.0.1:0", "127.0.0.1:0", false},
 		{"127.1.2.3:8080", "127.1.2.3:8080", false},
-		{"localhost:0", "localhost:0", false},
 		{"[::1]:0", "[::1]:0", false},
 		{"0.0.0.0:0", "", true},
 		{"192.168.1.10:8080", "", true},

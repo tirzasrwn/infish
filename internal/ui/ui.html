@@ -86,7 +86,8 @@
                    pattern="[a-z0-9][a-z0-9_-]*" maxlength="64"
                    autocomplete="off" spellcheck="false">
             <label for="curl-{{.Name}}">cURL</label>
-            <textarea id="curl-{{.Name}}" name="curl" required spellcheck="false">{{.Curl}}</textarea>
+            <textarea id="curl-{{.Name}}" name="curl" required spellcheck="false">
+{{.Curl}}</textarea>
             <div class="actions">
               <button class="primary" type="submit">save</button>
             </div>
@@ -117,7 +118,8 @@
     <div>
       <label for="new-curl">cURL</label>
       <textarea id="new-curl" name="curl" required spellcheck="false"
-                placeholder="Paste a cURL copied from your browser"></textarea>
+                placeholder="Paste a cURL copied from your browser">
+</textarea>
     </div>
     <div class="actions">
       <button class="primary" type="submit">add</button>

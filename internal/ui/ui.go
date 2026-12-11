@@ -79,7 +79,20 @@ func normalizeAddr(addr string) (string, error) {
 		return "", fmt.Errorf("invalid port in --addr %q", addr)
 	}
 	if strings.EqualFold(host, "localhost") {
-		return net.JoinHostPort(host, port), nil
+		ips, err := net.LookupHost(host)
+		if err != nil {
+			return "", fmt.Errorf("resolve localhost: %w", err)
+		}
+		if len(ips) == 0 {
+			return "", errors.New("localhost did not resolve")
+		}
+		for _, s := range ips {
+			ip := net.ParseIP(s)
+			if ip == nil || !ip.IsLoopback() {
+				return "", fmt.Errorf("localhost resolves to non-loopback %s", s)
+			}
+		}
+		return net.JoinHostPort(ips[0], port), nil
 	}
 	ip := net.ParseIP(host)
 	if ip == nil {
@@ -107,6 +120,9 @@ func openBrowser(url string) error {
 // NewHandler returns the authenticated editor handler for the store at dir.
 // The token is the per-run secret printed in the URL.
 func NewHandler(dir, token string) http.Handler {
+	if token == "" {
+		panic("ui: empty token")
+	}
 	s := &server{
 		st:    store.New(dir),
 		token: token,
@@ -256,6 +272,11 @@ func (s *server) handleSave(w http.ResponseWriter, r *http.Request) {
 			}
 			return http.StatusInternalServerError, err
 		}
+		if name != original && original != "" {
+			if err := s.st.Delete(original); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return http.StatusInternalServerError, fmt.Errorf("wrote %q but could not remove old %q: %w", name, original, err)
+			}
+		}
 		return http.StatusSeeOther, nil
 	}()
 	if err != nil {
@@ -275,10 +296,14 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if err := s.st.Delete(name); err != nil {
-			if errors.Is(err, store.ErrName) {
+			switch {
+			case errors.Is(err, store.ErrName):
 				return http.StatusBadRequest, err
+			case errors.Is(err, os.ErrNotExist):
+				return http.StatusNotFound, err
+			default:
+				return http.StatusInternalServerError, err
 			}
-			return http.StatusInternalServerError, err
 		}
 		return http.StatusSeeOther, nil
 	}()
@@ -292,6 +317,9 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 func (s *server) render(w http.ResponseWriter, p page) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_ = s.tpl.Execute(w, p)
 }
 
